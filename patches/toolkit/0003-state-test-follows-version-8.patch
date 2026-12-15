@@ -1,0 +1,39 @@
+diff --git a/tests/gt3_state_test.cpp b/tests/gt3_state_test.cpp
+index ec6fb41..b99163f 100644
+--- a/tests/gt3_state_test.cpp
++++ b/tests/gt3_state_test.cpp
+@@ -2,6 +2,7 @@
+ #include "iop/hw.hpp"
+ #include "iop/iop.hpp"
+ #include "kernel.hpp"
++#include "ps2/generated.hpp"
+ #include "ps2/memory.hpp"
+ #include "ps2/state.hpp"
+ #include "ps2/system.hpp"
+@@ -40,6 +41,8 @@ int main() {
+     iop::reset();
+     kernel::reset();
+     kernel::start_main_thread(0x10000, 0, 0, 0);
++    static const UnitInfo unit{0x100000, 0x1000, nullptr, nullptr};
++    register_units(&unit, 1);
+     hw::intc_set_mask(2, true);
+     hw::intc_raise(2);
+     hw::intc_ack(2);
+@@ -51,7 +54,7 @@ int main() {
+     if (bytes.size() < 12) return 1;
+     std::uint32_t version;
+     std::memcpy(&version, bytes.data() + 8, sizeof version);
+-    check(version == 7, "new snapshot layout uses version 7");
++    check(version == 8, "new snapshot layout uses version 8");
+     hw::reset();
+     iop::hw::reset();
+     g_cpu.pc = 0x20000;
+@@ -62,7 +65,7 @@ int main() {
+     iop::hw::write(0x1F808414, 0x84000000, 4);
+     check((iop::hw::read(0x1F808414, 4) & 0xFFFF) == 0x04A5, "snapshot restores the PHY register");
+     // Unsupported versions must fail at the header, not after mutating RAM.
+-    for (const std::uint32_t unsupported : {0u, 1u, 8u}) {
++    for (const std::uint32_t unsupported : {0u, 1u, 9u}) {
+         std::memcpy(bytes.data() + 8, &unsupported, sizeof unsupported);
+         g_cpu.pc = 0x30000;
+         st32(0x9000, 0x12345678);

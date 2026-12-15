@@ -3,14 +3,16 @@
 Port nativo do *Digimon World Data Squad* (PlayStation 2, NTSC-U,
 `SLUS-215.98`) para macOS em Apple Silicon, feito por recompilação estática.
 
-> **Em construção.** Hoje o repositório tem só a base da linha de comando e
-> os submódulos fixados. Os comandos que preparam, geram, compilam e executam
-> o jogo ainda não existem. O andamento fica em [docs/STATUS.md](docs/STATUS.md).
+> **Estado.** O jogo compila e abre no macOS a partir do código. O boot até a
+> introdução do New Game foi conferido sem janela, e a janela abre a 60
+> quadros por segundo. Som, controle, save e um trecho jogado de verdade ainda
+> não foram conferidos por uma pessoa. Os detalhes ficam em
+> [docs/STATUS.md](docs/STATUS.md).
 
 ## Para que serve
 
 Jogar o *Digimon World Data Squad* no Mac como um programa nativo, sem
-emulador, a partir do disco que você já tem.
+emulador de CPU, a partir do disco que você já tem.
 
 Você precisa do seu próprio disco. Nada do jogo está neste repositório: nem a
 imagem, nem o executável, nem o código gerado a partir dele.
@@ -19,7 +21,8 @@ imagem, nem o executável, nem o código gerado a partir dele.
 
 - **Recompilação estática.** O código do jogo (MIPS R5900) é traduzido para
   C++ antes do build, a partir da imagem do seu disco. Um runtime faz o papel
-  do resto do console: sistema, som, vídeo, controle e memory card.
+  do resto do console: sistema, som, vídeo, controle e memory card. Não é uma
+  cópia perfeita do PS2: é o suficiente para este jogo rodar.
 - **Toolkit.** O recompilador e o runtime vêm do
   [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp), incluído como
   submódulo em `thirdparty/ps2-web-recomp`. O vídeo é desenhado pela GPU
@@ -29,10 +32,40 @@ imagem, nem o executável, nem o código gerado a partir dele.
   [port de referência para Linux e Windows](https://github.com/lorransouzaaguiar/Digimon-World-Data-Squad-Recomp),
   incluído como submódulo em `thirdparty/dwds-port`.
 - **O que é deste repositório.** A linha de comando `dwds`, o build para
-  macOS, as correções de macOS (em `patches/toolkit/`) e os testes.
+  macOS (`CMakeLists.txt`), as correções do toolkit para macOS (em
+  `patches/toolkit/`) e os testes.
 
 Os dois submódulos ficam fixados em commits conhecidos. Toda mudança no
 toolkit existe como arquivo de patch, nunca como edição solta na árvore dele.
+
+Tudo o que é gerado na sua máquina vai para pastas fora do git:
+
+| Pasta | O que guarda |
+|---|---|
+| `build/game-data/` | link para a sua imagem, executável extraído do disco, endereços e programas de VU1 anotados |
+| `build/generated/` | C++ gerado a partir do jogo |
+| `build/game/` | o executável `dwds_recomp` |
+| `build/smoke/` | log e quadros da checagem sem janela |
+| `build/last-run.log` | log da última execução com janela |
+| `save_data/` | memory card (`dwds.ps2`) e estados de depuração (`states/`) |
+
+## O que já foi conferido no Mac
+
+Conferido num Mac com chip Apple M4:
+
+- `verify`, `setup`, `regen --explore` e `build`, um a um: o toolkit e o jogo
+  compilam para arm64 sem avisos.
+- `./dwds smoke`: sem janela, o jogo passa pelos logos, pelo vídeo de
+  abertura, pela tela título e entra nos diálogos da introdução do New Game,
+  sem código faltando nem chamada de sistema desconhecida.
+- `./dwds run` por 15 segundos: a janela abre pela GPU (Metal) e mantém 60
+  quadros por segundo em 16:9 a 1080 linhas, nos logos e no vídeo de abertura.
+- `./dwds test`: os testes do Python, os testes sintéticos do toolkit e o
+  smoke passam.
+
+Ainda **não conferido**: a imagem vista por uma pessoa, o som, o teclado e o
+controle, salvar e carregar no memory card, a velocidade na primeira área e
+em batalha, tela cheia, 4:3 e 21:9, as outras resoluções, e Macs com Intel.
 
 ## Como rodar
 
@@ -47,37 +80,159 @@ toolkit existe como arquivo de patch, nunca como edição solta na árvore dele.
   brew install cmake ninja bash sdl2
   ```
 
+  O `bash` do Homebrew é necessário porque o do macOS é antigo demais para os
+  scripts do toolkit. Não é preciso torná-lo o seu shell: o `dwds` o encontra
+  sozinho.
 - Para desenvolver: `brew install ruff`.
+
+`./dwds doctor` confere tudo isso e diz o que falta instalar.
+
+### Arquivos do jogo
+
+Você precisa da imagem (`.iso`) do seu disco **NTSC-U, `SLUS-215.98`**. As
+versões japonesa e europeia são outros executáveis e não são aceitas.
+`./dwds verify` confere a imagem sem escrever nada, e todo comando que usa a
+imagem faz a mesma conferência antes de começar.
+
+A imagem é indicada, nesta ordem, pela opção `--iso CAMINHO`, pela variável
+de ambiente `DWDS_ISO` ou pelo arquivo `.env` na raiz do projeto.
 
 ### Instalação
 
 ```sh
-git clone <url-do-repositório>
+git clone <url-deste-repositório>
 cd digimon-world-data-squad-recomp
-git submodule update --init
-```
-
-Não use `--recursive`: o submódulo interno do port de referência não é
-necessário.
-
-### Configuração
-
-A imagem do disco é indicada pela variável `DWDS_ISO`. Copie o exemplo e
-preencha o caminho da sua `.iso`:
-
-```sh
 cp .env.example .env
 ```
 
-O arquivo `.env` fica fora do git.
+Abra o `.env` e preencha `DWDS_ISO` com o caminho da sua imagem (pode ter
+espaços; um caminho relativo vale a partir da pasta do `.env`). O `.env` fica
+fora do git. Depois:
+
+```sh
+./dwds doctor
+./dwds install
+```
+
+O `install` confere o disco, baixa os submódulos, aplica os patches no
+toolkit, compila as ferramentas dele, gera o C++ do jogo e compila o
+executável. Leva alguns minutos e precisa de internet na primeira vez (os
+submódulos e a biblioteca de GPU `wgpu-native` são baixados).
+
+Não clone com `--recursive`: o submódulo interno do port de referência não é
+usado.
+
+### Jogar
+
+```sh
+./dwds run
+```
+
+| Opção | Efeito |
+|---|---|
+| `--aspect 4:3`, `16:9` ou `21:9` | proporção da tela (padrão: `16:9`) |
+| `--res 480`, `720`, `1080`, `1440` ou `2160` | resolução interna, em linhas (padrão: `1080`) |
+| `--fullscreen` | abre em tela cheia |
+| `-- ARGUMENTOS` | repassa argumentos ao executável do jogo |
+
+Qualquer controle que a SDL2 reconheça deve funcionar. O teclado age como o
+controle 1, com as teclas padrão do toolkit:
+
+| Tecla | Comando do PS2 |
+|---|---|
+| Enter / Backspace | START / SELECT |
+| Z / X / A / S | ✕ / ○ / □ / △ |
+| Q / W | L1 / R1 |
+| 1 / 2 | L2 / R2 |
+| Setas | direcional |
+| I J K L | analógico esquerdo |
+| 8 4 5 6 | analógico direito |
+
+**Ctrl+Q** fecha o jogo na hora; no controle, segure **Select+Start** por 1
+segundo. **F11** alterna a tela cheia. **F5** grava um estado de depuração em
+`save_data/states/`. O que não foi salvo dentro do jogo se perde ao fechar.
+
+O memory card fica em `save_data/dwds.ps2`, no formato `.ps2` do PCSX2. O
+arquivo só é criado quando o jogo grava no cartão pela primeira vez.
+
+Ao fechar, o `run` mostra a velocidade média e mínima e por que o jogo parou;
+o log completo fica em `build/last-run.log`. Enquanto você joga, o runtime
+anota os trechos de código e os programas de VU1 que este build ainda não
+traduziu (eles rodam interpretados, mais devagar). Quando isso acontece, o
+`run` avisa, e basta rodar:
+
+```sh
+./dwds regen && ./dwds build
+```
+
+Os endereços novos ficam em `config/entries.txt`, que pode ir para o git (são
+só endereços, nenhum byte do jogo).
 
 ### Comandos
 
+| Comando | O que faz |
+|---|---|
+| `./dwds doctor` | confere os requisitos da máquina e diz o que falta instalar |
+| `./dwds verify [--iso CAMINHO]` | confere, sem escrever nada, se a imagem é o disco suportado |
+| `./dwds install [--iso CAMINHO]` | `verify`, `setup`, `regen --explore` e `build`, nessa ordem; para no primeiro erro |
+| `./dwds setup [--force]` | baixa os submódulos nos commits fixados, aplica os patches no toolkit e compila as ferramentas dele; `--force` descarta edições soltas no toolkit e reaplica tudo |
+| `./dwds regen [--iso CAMINHO] [--explore] [-- ARGUMENTOS]` | gera o C++ do jogo em `build/generated/`; com `--explore`, roda antes o jogo sem janela para anotar os programas de VU1 e os endereços (os argumentos depois de `--` vão para o `port.sh` do toolkit) |
+| `./dwds build [--jobs N]` | compila o jogo em `build/game/`; o paralelismo padrão sai dos núcleos e da memória da máquina |
+| `./dwds run [opções]` | executa o jogo numa janela (ver acima) |
+| `./dwds smoke [--iso CAMINHO]` | roda 3600 quadros sem janela, confere o log e os quadros e deixa as imagens em `build/smoke/png/` |
+| `./dwds test [--iso CAMINHO]` | testes do Python, testes do toolkit e `smoke`; avisa o que pulou e por quê |
+
+Variáveis de ambiente:
+
+| Variável | Efeito |
+|---|---|
+| `DWDS_ISO` | caminho da imagem do disco |
+| `PS2_NINJA_JOBS` | paralelismo do build feito pelo `regen --explore` (o padrão sai da máquina) |
+| `PS2_QUIT_KEYS`, `PS2_QUIT_PAD` | atalhos que fecham o jogo (padrão: `ctrl+q` e `select+start`) |
+| `PS2_TITLE_STATS` | `0` tira os números de velocidade do título da janela |
+
+### Desenvolvimento
+
 ```sh
-./dwds --help                              # ajuda da linha de comando
-python3 -m unittest discover -s tests -t . # testes
+python3 -m unittest discover -s tests -t . # testes do Python
 ruff check . && ruff format --check .      # lint e formatação
+./dwds test                                # tudo: Python, toolkit e smoke
 ```
+
+**Mudar o toolkit.** Edite dentro de `thirdparty/ps2-web-recomp/`, teste e
+exporte só a sua mudança para um arquivo de patch:
+
+```sh
+git -C thirdparty/ps2-web-recomp add -N .
+git -C thirdparty/ps2-web-recomp diff > patches/toolkit/NNNN-descricao.patch
+./dwds setup --force
+```
+
+O `setup` aplica, em ordem, o patch do port de referência e depois os
+arquivos de `patches/toolkit/`. Sem `--force`, ele se recusa a mexer numa
+árvore com edição que ainda não virou patch, e diz quais arquivos estão no
+caminho. O registro do que foi aplicado fica em `build/`: se essa pasta for
+apagada, o `setup` não tem como saber o que é seu e também pede `--force`.
+Com `--force`, tudo o que não está nos arquivos de patch é descartado.
+
+**Atualizar os commits fixados.** Os dois submódulos sobem juntos: o `setup`
+confere que o port de referência fixa o mesmo commit do toolkit que este
+repositório.
+
+```sh
+git -C thirdparty/dwds-port fetch origin
+git -C thirdparty/dwds-port checkout <commit-do-port>
+git -C thirdparty/dwds-port ls-tree HEAD ps2recomp   # commit do toolkit que ele fixa
+git -C thirdparty/ps2-web-recomp fetch origin
+git -C thirdparty/ps2-web-recomp reset --hard <commit-do-toolkit>
+git add thirdparty/dwds-port thirdparty/ps2-web-recomp
+./dwds setup
+./dwds regen --explore && ./dwds build && ./dwds test
+```
+
+O `reset --hard` descarta os patches aplicados na árvore do toolkit (eles
+continuam nos arquivos de patch) e o `setup` reaplica a série no commit novo.
+Se um patch não aplicar mais, o `setup` diz qual.
 
 ## Créditos
 

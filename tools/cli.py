@@ -1,9 +1,15 @@
 from __future__ import annotations
 
 import argparse
+import os
+import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
+from tools import build_cmd, disc, machine, regen, run_cmd, setup_cmd, smoke, test_cmd
+from tools.env import configured_iso, resolve_iso
 from tools.errors import DwdsError
 from tools.paths import Paths
 
@@ -12,9 +18,199 @@ DESCRIPTION = (
     "a partir do seu disco."
 )
 
-COMMANDS: dict[str, Callable] = {}
-HELP: dict[str, str] = {}
-OPTIONS: dict[str, Callable[[argparse.ArgumentParser], None]] = {}
+
+def iso_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--iso",
+        metavar="CAMINHO",
+        help="imagem do disco; sem ela, vale DWDS_ISO (do ambiente ou do arquivo .env)",
+    )
+
+
+def image_from(args: argparse.Namespace, paths: Paths) -> Path:
+    image = resolve_iso(args.iso, os.environ, paths.env_file)
+    disc.verify(image)
+    return image
+
+
+def verify_command(args: argparse.Namespace, paths: Paths) -> int:
+    image_from(args, paths)
+    print(f"disco conferido: {disc.ELF_NAME}, SHA-1 do executável {disc.ELF_SHA1}")
+    return 0
+
+
+def doctor_command(args: argparse.Namespace, paths: Paths) -> int:
+    requirements = machine.check_requirements()
+    for requirement in requirements:
+        if requirement.ok:
+            print(f"ok     {requirement.name}: {requirement.detail}")
+        else:
+            print(
+                f"falta  {requirement.name}: {requirement.detail}; instale com: {requirement.hint}"
+            )
+    missing = [requirement for requirement in requirements if not requirement.ok]
+    if missing:
+        print(f"faltam {len(missing)} requisito(s)")
+        return 1
+    print("tudo certo")
+    return 0
+
+
+def bash_or_fail() -> str:
+    bash = machine.find_bash(shutil.which, subprocess.run)
+    if bash is None:
+        raise DwdsError("falta um bash 4 ou mais novo: rode ./dwds doctor para ver como instalar")
+    return bash
+
+
+def force_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="descarta edições soltas no toolkit (as que ainda não viraram patch) e reaplica tudo",
+    )
+
+
+def setup_command(args: argparse.Namespace, paths: Paths) -> int:
+    setup_cmd.run_setup(paths, os.environ, bash_or_fail(), force=args.force)
+    print("toolkit pronto")
+    return 0
+
+
+def extra_option(parser: argparse.ArgumentParser, target: str) -> None:
+    parser.add_argument(
+        "extra",
+        nargs=argparse.REMAINDER,
+        metavar="-- ARGUMENTOS",
+        help=f"depois de --, argumentos repassados {target}",
+    )
+
+
+def extra_arguments(args: argparse.Namespace) -> list[str]:
+    extra = list(args.extra)
+    return extra[1:] if extra[:1] == ["--"] else extra
+
+
+def regen_options(parser: argparse.ArgumentParser) -> None:
+    iso_option(parser)
+    parser.add_argument(
+        "--explore",
+        action="store_true",
+        help="roda antes a exploração sem janela, que grava os programas de VU1 e os endereços",
+    )
+    extra_option(parser, "ao port.sh do toolkit")
+
+
+def regen_command(args: argparse.Namespace, paths: Paths) -> int:
+    image = image_from(args, paths)
+    regen.run_regen(paths, image, args.explore, extra_arguments(args), os.environ, bash_or_fail())
+    return 0
+
+
+def positive(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("precisa ser 1 ou mais")
+    return value
+
+
+def jobs_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--jobs",
+        type=positive,
+        metavar="N",
+        help="compilações em paralelo; o padrão sai dos núcleos e da memória da máquina",
+    )
+
+
+def build_command(args: argparse.Namespace, paths: Paths) -> int:
+    jobs = args.jobs or machine.detect_jobs()
+    build_cmd.run_build(paths, jobs, os.environ)
+    print(f"jogo compilado em {paths.exe}")
+    return 0
+
+
+def smoke_command(args: argparse.Namespace, paths: Paths) -> int:
+    return smoke.run_smoke(paths, image_from(args, paths), os.environ)
+
+
+def run_options(parser: argparse.ArgumentParser) -> None:
+    iso_option(parser)
+    parser.add_argument(
+        "--aspect",
+        choices=run_cmd.ASPECTS,
+        default=run_cmd.DEFAULT_ASPECT,
+        help=f"proporção da tela (padrão: {run_cmd.DEFAULT_ASPECT})",
+    )
+    parser.add_argument(
+        "--res",
+        type=int,
+        choices=tuple(run_cmd.SCALES),
+        default=run_cmd.DEFAULT_RES,
+        help=f"resolução interna, em linhas (padrão: {run_cmd.DEFAULT_RES})",
+    )
+    parser.add_argument("--fullscreen", action="store_true", help="abre em tela cheia")
+    extra_option(parser, "ao executável do jogo")
+
+
+def run_command(args: argparse.Namespace, paths: Paths) -> int:
+    image = image_from(args, paths)
+    extra = extra_arguments(args)
+    return run_cmd.run_game(paths, image, args.aspect, args.res, args.fullscreen, extra, os.environ)
+
+
+def install_command(args: argparse.Namespace, paths: Paths) -> int:
+    print("== 1/4 conferindo o disco", flush=True)
+    image = image_from(args, paths)
+    print("== 2/4 preparando o toolkit", flush=True)
+    bash = bash_or_fail()
+    setup_cmd.run_setup(paths, os.environ, bash, force=False)
+    print("== 3/4 gerando o C++ do jogo", flush=True)
+    regen.run_regen(paths, image, True, [], os.environ, bash)
+    print("== 4/4 compilando o jogo", flush=True)
+    build_cmd.run_build(paths, machine.detect_jobs(), os.environ)
+    print(f"jogo pronto em {paths.exe}; para jogar: ./dwds run")
+    return 0
+
+
+def test_command(args: argparse.Namespace, paths: Paths) -> int:
+    configured = configured_iso(args.iso, os.environ, paths.env_file)
+    image = image_from(args, paths) if configured else None
+    return test_cmd.run_tests(paths, image, machine.detect_jobs(), os.environ)
+
+
+COMMANDS: dict[str, Callable] = {
+    "doctor": doctor_command,
+    "verify": verify_command,
+    "install": install_command,
+    "setup": setup_command,
+    "regen": regen_command,
+    "build": build_command,
+    "run": run_command,
+    "smoke": smoke_command,
+    "test": test_command,
+}
+HELP: dict[str, str] = {
+    "doctor": "confere os requisitos da máquina e diz o que falta instalar",
+    "verify": "confere, sem escrever nada, se a imagem é o disco suportado",
+    "install": "faz tudo de uma vez: verify, setup, regen --explore e build",
+    "setup": "prepara os submódulos, aplica os patches no toolkit e compila as ferramentas dele",
+    "regen": "gera o C++ do jogo em build/ a partir do disco",
+    "build": "compila o jogo em build/game, com o paralelismo limitado",
+    "run": "executa o jogo numa janela, com o memory card em save_data/",
+    "smoke": "roda o jogo sem janela por roteiro e confere o log e os quadros",
+    "test": "roda os testes do Python, os do toolkit e o smoke; avisa o que pulou",
+}
+OPTIONS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
+    "verify": iso_option,
+    "install": iso_option,
+    "setup": force_option,
+    "regen": regen_options,
+    "build": jobs_option,
+    "run": run_options,
+    "smoke": iso_option,
+    "test": iso_option,
+}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,6 +222,13 @@ def build_parser() -> argparse.ArgumentParser:
         if configure:
             configure(child)
     return parser
+
+
+def system_failure(error: OSError) -> str:
+    name = str(error.filename or "")
+    if isinstance(error, FileNotFoundError) and name and os.sep not in name:
+        return f"não encontrei o programa {name}: rode ./dwds doctor para ver o que falta instalar"
+    return f"{error.strerror or error}: {name}" if name else str(error)
 
 
 def main(argv: Sequence[str]) -> int:
@@ -42,4 +245,10 @@ def main(argv: Sequence[str]) -> int:
     except DwdsError as error:
         print(f"dwds: {error}", file=sys.stderr)
         return 1
+    except OSError as error:
+        print(f"dwds: {system_failure(error)}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("dwds: interrompido", file=sys.stderr)
+        return 130
     return int(result or 0)
