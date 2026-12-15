@@ -1,0 +1,4 @@
+target-version = "py39"
+line-length = 100
+extend-include = ["dwds"]
+extend-exclude = ["thirdparty", "build"]

@@ -1,0 +1,7 @@
+[submodule "thirdparty/ps2-web-recomp"]
+	path = thirdparty/ps2-web-recomp
+	url = https://github.com/snuri00/ps2-web-recomp
+	ignore = dirty
+[submodule "thirdparty/dwds-port"]
+	path = thirdparty/dwds-port
+	url = https://github.com/lorransouzaaguiar/Digimon-World-Data-Squad-Recomp

@@ -1,0 +1,12 @@
+build/
+save_data/
+tasks/
+.env
+*.iso
+*.ps2
+*.state
+*.log
+*.ppm
+__pycache__/
+.ruff_cache/
+.DS_Store
