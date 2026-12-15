@@ -34,7 +34,7 @@ Num Mac com chip Apple M4.
 | Janela | `./dwds run -- --frames 900` | abre e fecha sozinha, desenha por WebGPU sobre Metal, 59,9 a 60,0 quadros por segundo em 16:9 a 1080 linhas; o memory card é montado vazio (o arquivo `save_data/dwds.ps2` só nasce quando o jogo grava no cartão) |
 | Testes do toolkit | `./dwds test` | 7 de 7 no `ctest`, em arm64 |
 | Testes do Python | `./dwds test` | todos passam, inclusive o do disco real |
-| Instalação do zero | pasta nova só com os arquivos versionáveis e os submódulos nos commits fixados: `./dwds doctor`, `./dwds install --iso`, `./dwds test --iso` | os três terminam com 0, baixando os submódulos e a `wgpu-native`; nada gerado aparece no `git status` |
+| Instalação do zero | `git clone` da branch numa pasta nova: `./dwds doctor`, `./dwds install --iso`, `./dwds test --iso` | os três terminam com 0, baixando os submódulos e a `wgpu-native`; nada gerado aparece no `git status` do clone |
 
 O que as imagens do `smoke` mostram, por quadro: 300 logo da Bandai Namco
 Games; 600 logo da BEC; 900 vídeo de abertura; 1200 logo do título com o
@@ -51,8 +51,6 @@ com a captura do port de referência.
 - Salvar e carregar no memory card.
 - Velocidade na primeira área e em batalha.
 - Tela cheia, 4:3, 21:9 e as resoluções diferentes de 1080.
-- Instalação a partir de um `git clone` de verdade (a conferência do zero
-  acima usou uma cópia dos arquivos versionáveis, não um clone).
 - O projeto numa pasta com espaços no caminho (a imagem com espaços no
   nome foi conferida).
 - Macs com Intel.
@@ -126,9 +124,21 @@ desce para a maior resolução que atingir.
 
 ## Pendências
 
-- Repetir `./dwds install` e `./dwds test` num `git clone` de verdade.
 - Sessão jogada pelo dono: novo jogo, primeira área, batalha, salvar, fechar,
   abrir de novo e carregar; imagem, som e controle.
 - Medir a velocidade nesse trecho e fixar a resolução padrão.
-- Oferecer o patch `0002` (e o `0003`) ao toolkit, se o dono quiser.
+- Oferecer o patch `0002` (e o `0003`) ao toolkit: fica para depois da sessão
+  jogada, e só com o pedido do dono.
 - Outras plataformas: o port de referência já cobre Linux e Windows.
+
+Menores da revisão, adiados para depois da sessão jogada:
+
+- `.env` fora de UTF-8 termina em erro do Python, não numa linha `dwds: …`.
+- `regen --explore` só olha o código de saída da exploração: uma exploração
+  que não chega ao fim não é avisada.
+- `smoke` não olha o código de saída do jogo, só o log e os quadros.
+- Sem bash 4, a mensagem aponta para o `doctor` em vez de dizer
+  `brew install bash`, e o `regen` sem `--explore` exige bash sem precisar.
+- O resumo de velocidade do `run` é da sessão inteira; para um trecho, valem
+  as linhas `[speed]` de `build/last-run.log`.
+- `.env` com `export DWDS_ISO=` ou comentário na mesma linha não é entendido.

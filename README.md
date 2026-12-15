@@ -51,7 +51,8 @@ Tudo o que é gerado na sua máquina vai para pastas fora do git:
 
 ## O que já foi conferido no Mac
 
-Conferido num Mac com chip Apple M4:
+Conferido num Mac com Apple Silicon (o modelo do chip e as medições ficam em
+[docs/STATUS.md](docs/STATUS.md)):
 
 - `verify`, `setup`, `regen --explore` e `build`, um a um: o toolkit e o jogo
   compilam para arm64 sem avisos.
