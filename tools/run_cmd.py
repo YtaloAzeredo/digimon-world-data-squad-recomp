@@ -15,6 +15,7 @@ ASPECTS = ("4:3", "16:9", "21:9")
 SCALES = {480: 1, 720: 2, 1080: 3, 1440: 4, 2160: 5}
 DEFAULT_ASPECT = "16:9"
 DEFAULT_RES = 720
+MAX_VOLUME = 100
 WINDOW_TITLE = "Digimon World Data Squad - Recomp"
 OVERRIDABLE = {
     "PS2_TITLE_STATS": "1",
@@ -25,6 +26,9 @@ OVERRIDABLE = {
 LEARNED = re.compile(r"^\[learn\] (\d+) entry points and (\d+) VU1 programs", re.MULTILINE)
 SPEED = re.compile(r"^\[speed\] ([\d.]+) fps(?:.*vu1 interpreted (\d+)/s)?", re.MULTILINE)
 HALTED = re.compile(r"^\[ee\] halted: (.+)$", re.MULTILINE)
+REDUCED = re.compile(
+    r"^\[gpu\] PS2_SCALE=\S+ is more than this adapter can hold; using (\d+)", re.MULTILINE
+)
 
 
 @dataclass(frozen=True)
@@ -46,9 +50,14 @@ def window_size(aspect: str, res: int) -> tuple[int, int]:
     return round(height * wide / tall), height
 
 
-def run_env(paths: Paths, aspect: str, res: int, base: Mapping[str, str]) -> dict[str, str]:
+def run_env(
+    paths: Paths, aspect: str, res: int, volume: int, base: Mapping[str, str]
+) -> dict[str, str]:
     width, height = window_size(aspect, res)
+    if not 0 <= volume <= MAX_VOLUME:
+        raise DwdsError(f"volume {volume} não suportado: use de 0 a {MAX_VOLUME}")
     env = dict(base)
+    env["PS2_VOLUME"] = str(volume)
     env["PS2_ASPECT"] = aspect
     env["PS2_SCALE"] = str(SCALES[res])
     env["PS2_WINDOW_SIZE"] = f"{width}x{height}"
@@ -92,7 +101,21 @@ def stop_reason(log_text: str) -> str | None:
     return found.group(1).strip() if found else None
 
 
+def reduced_resolution(log_text: str) -> int | None:
+    found = REDUCED.search(log_text)
+    if not found:
+        return None
+    lines = {scale: res for res, scale in SCALES.items()}
+    return lines.get(int(found.group(1)))
+
+
 def report(paths: Paths, log_text: str) -> None:
+    reduced = reduced_resolution(log_text)
+    if reduced:
+        print(
+            f"a placa de vídeo não comporta a resolução pedida: o jogo usou {reduced} linhas; "
+            "escolha essa ou uma menor para não ver este aviso"
+        )
     speed = speed_summary(log_text)
     if speed:
         line = (
@@ -134,13 +157,14 @@ def run_game(
     aspect: str,
     res: int,
     fullscreen: bool,
+    volume: int,
     extra: Sequence[str],
     env: Mapping[str, str],
     run: Callable = subprocess.run,
 ) -> int:
     require(paths.exe, "falta compilar o jogo: rode ./dwds build")
     require(paths.elf, "falta gerar o código do jogo: rode ./dwds regen --explore")
-    game_env = run_env(paths, aspect, res, env)
+    game_env = run_env(paths, aspect, res, volume, env)
     prepare_learning(paths, iso)
     paths.states.mkdir(parents=True, exist_ok=True)
     paths.run_log.parent.mkdir(parents=True, exist_ok=True)

@@ -33,6 +33,10 @@ nada é alterado nele, e este projeto não depende de ele continuar no ar.
    `tests/render_queue_wake_test.cpp` (novo), registrado no `CMakeLists.txt`.
 4. **Teste de estado.** `tests/gt3_state_test.cpp` segue a versão 8 do
    formato de estado, a que o runtime grava.
+5. **Volume.** `runtime/src/iop/spu2.cpp` lê a variável `PS2_VOLUME` (0 a
+   100; ausente ou inválida vale 100) e aplica o ganho nas amostras entregues
+   ao host para tocar. O teste é `tests/spu2_volume_test.cpp` (novo),
+   registrado no `CMakeLists.txt`.
 
 A causa de cada mudança nossa está em `docs/STATUS.md`, na raiz do projeto.
 

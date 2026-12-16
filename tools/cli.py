@@ -8,7 +8,18 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from tools import build_cmd, disc, machine, regen, run_cmd, setup_cmd, smoke, test_cmd
+from tools import (
+    build_cmd,
+    disc,
+    launcher,
+    machine,
+    play,
+    regen,
+    run_cmd,
+    setup_cmd,
+    smoke,
+    test_cmd,
+)
 from tools.env import configured_iso, resolve_iso
 from tools.errors import DwdsError
 from tools.paths import Paths
@@ -115,10 +126,14 @@ def jobs_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def build_command(args: argparse.Namespace, paths: Paths) -> int:
-    jobs = args.jobs or machine.detect_jobs()
+def build_everything(paths: Paths, jobs: int) -> None:
     build_cmd.run_build(paths, jobs, os.environ)
-    print(f"jogo compilado em {paths.exe}")
+    launcher.build_launcher(paths, os.environ)
+
+
+def build_command(args: argparse.Namespace, paths: Paths) -> int:
+    build_everything(paths, args.jobs or machine.detect_jobs())
+    print(f"jogo compilado em {paths.exe}; launcher em {paths.launcher}")
     return 0
 
 
@@ -126,29 +141,57 @@ def smoke_command(args: argparse.Namespace, paths: Paths) -> int:
     return smoke.run_smoke(paths, image_from(args, paths), os.environ)
 
 
+def volume(text: str) -> int:
+    value = int(text)
+    if not 0 <= value <= run_cmd.MAX_VOLUME:
+        raise argparse.ArgumentTypeError(f"precisa ser de 0 a {run_cmd.MAX_VOLUME}")
+    return value
+
+
 def run_options(parser: argparse.ArgumentParser) -> None:
     iso_option(parser)
     parser.add_argument(
         "--aspect",
         choices=run_cmd.ASPECTS,
-        default=run_cmd.DEFAULT_ASPECT,
-        help=f"proporção da tela (padrão: {run_cmd.DEFAULT_ASPECT})",
+        help=f"proporção da tela; sem ela, vale a última usada (ou {run_cmd.DEFAULT_ASPECT})",
     )
     parser.add_argument(
         "--res",
         type=int,
         choices=tuple(run_cmd.SCALES),
-        default=run_cmd.DEFAULT_RES,
-        help=f"resolução interna, em linhas (padrão: {run_cmd.DEFAULT_RES})",
+        help=f"resolução interna, em linhas; sem ela, vale a última usada (ou {run_cmd.DEFAULT_RES})",
     )
-    parser.add_argument("--fullscreen", action="store_true", help="abre em tela cheia")
+    parser.add_argument(
+        "--fullscreen",
+        action=argparse.BooleanOptionalAction,
+        help="tela cheia ou janela; sem elas, vale a última escolha (ou janela)",
+    )
+    parser.add_argument(
+        "--volume",
+        type=volume,
+        metavar="N",
+        help=f"volume do jogo, de 0 a {run_cmd.MAX_VOLUME}; sem ela, vale o último usado (ou 100)",
+    )
+    parser.add_argument(
+        "--no-launcher",
+        action="store_true",
+        help="abre o jogo direto, com as últimas escolhas e as opções dadas, sem mostrar o "
+        "launcher e sem gravar nada",
+    )
     extra_option(parser, "ao executável do jogo")
 
 
 def run_command(args: argparse.Namespace, paths: Paths) -> int:
-    image = image_from(args, paths)
-    extra = extra_arguments(args)
-    return run_cmd.run_game(paths, image, args.aspect, args.res, args.fullscreen, extra, os.environ)
+    request = play.Request(
+        iso=args.iso,
+        res=args.res,
+        aspect=args.aspect,
+        fullscreen=args.fullscreen,
+        volume=args.volume,
+        launcher=not args.no_launcher,
+        extra=extra_arguments(args),
+    )
+    return play.play(paths, request, os.environ)
 
 
 def install_command(args: argparse.Namespace, paths: Paths) -> int:
@@ -159,8 +202,8 @@ def install_command(args: argparse.Namespace, paths: Paths) -> int:
     setup_cmd.run_setup(paths, os.environ, bash)
     print("== 3/4 gerando o C++ do jogo", flush=True)
     regen.run_regen(paths, image, True, [], os.environ, bash)
-    print("== 4/4 compilando o jogo", flush=True)
-    build_cmd.run_build(paths, machine.detect_jobs(), os.environ)
+    print("== 4/4 compilando o jogo e o launcher", flush=True)
+    build_everything(paths, machine.detect_jobs())
     print(f"jogo pronto em {paths.exe}; para jogar: ./dwds run")
     return 0
 
@@ -188,10 +231,11 @@ HELP: dict[str, str] = {
     "install": "faz tudo de uma vez: verify, setup, regen --explore e build",
     "setup": "baixa a wgpu-native e compila as ferramentas do toolkit que vem no projeto",
     "regen": "gera o C++ do jogo em build/ a partir do disco",
-    "build": "compila o jogo em build/game, com o paralelismo limitado",
-    "run": "executa o jogo numa janela, com o memory card em save_data/",
+    "build": "compila o jogo em build/game, com o paralelismo limitado, e o launcher",
+    "run": "abre o launcher e, dele, o jogo numa janela; o memory card fica em save_data/",
     "smoke": "roda o jogo sem janela por roteiro e confere o log e os quadros",
-    "test": "roda os testes do Python, os do toolkit e o smoke; avisa o que pulou",
+    "test": "roda os testes do Python, os do toolkit, o autoteste do launcher e o smoke; avisa "
+    "o que pulou",
 }
 OPTIONS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
     "verify": iso_option,

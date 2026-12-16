@@ -30,10 +30,12 @@ class Tool:
     arguments: tuple[str, ...]
     minimum: tuple[int, ...]
     hint: str
+    after: str = ""
 
 
 FIRST_TOOLS = (
     Tool("clang++", "clang++", ("--version",), (), "xcode-select --install"),
+    Tool("swiftc", "swiftc", ("--version",), (), "xcode-select --install", "Swift version"),
     Tool("cmake", "cmake", ("--version",), (3, 20), "brew install cmake"),
     Tool("ninja", "ninja", ("--version",), (), "brew install ninja"),
 )
@@ -82,7 +84,8 @@ def tool_requirement(tool: Tool, which: Callable, run: Callable) -> Requirement:
     output = probe(path, tool.arguments, run)
     if output is None:
         return Requirement(tool.name, False, f"{path} não executa", tool.hint)
-    version = parse_version(output)
+    named = output.partition(tool.after)[2] if tool.after else ""
+    version = parse_version(named or output)
     if tool.minimum and version < tool.minimum:
         detail = f"versão {dotted(version)}, precisa de {dotted(tool.minimum)} ou mais nova"
         return Requirement(tool.name, False, detail, tool.hint)

@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.isobuilder import build_iso
-from tools import build_cmd, disc, machine, regen, run_cmd, setup_cmd, smoke, test_cmd
+from tools import build_cmd, disc, launcher, machine, play, regen, setup_cmd, smoke, test_cmd
 from tools.cli import COMMANDS, main
 from tools.errors import DwdsError
 from tools.paths import Paths
@@ -199,13 +199,40 @@ class RegenCommandTest(CliCase):
 
 
 class BuildCommandTest(CliCase):
+    def setUp(self):
+        self.steps = []
+        self.game_error = None
+        self.out = ""
+
+    def game(self, *arguments, **options):
+        self.steps.append("game")
+        if self.game_error:
+            raise self.game_error
+
+    def window(self, *arguments, **options):
+        self.steps.append("launcher")
+        return True
+
     def build(self, *arguments):
         with (
             mock.patch.object(machine, "detect_jobs", return_value=4),
-            mock.patch.object(build_cmd, "run_build") as run_build,
+            mock.patch.object(build_cmd, "run_build", side_effect=self.game) as run_build,
+            mock.patch.object(launcher, "build_launcher", side_effect=self.window),
         ):
-            code, _, _ = self.run_main(["build", *arguments])
+            code, self.out, _ = self.run_main(["build", *arguments])
         return code, run_build
+
+    def test_launcher_is_compiled_after_the_game(self):
+        code, _ = self.build()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.steps, ["game", "launcher"])
+        self.assertIn(str(Paths.discover().launcher), self.out)
+
+    def test_game_that_does_not_compile_stops_before_the_launcher(self):
+        self.game_error = DwdsError("o jogo não compilou")
+        code, _ = self.build()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.steps, ["game"])
 
     def test_default_jobs_come_from_the_machine(self):
         code, run_build = self.build()
@@ -247,42 +274,62 @@ class SmokeCommandTest(CliCase):
 
 
 class RunCommandTest(CliCase):
-    def setUp(self):
-        holder = tempfile.TemporaryDirectory()
-        self.addCleanup(holder.cleanup)
-        self.image = Path(holder.name).resolve() / "Digimon World - Data Squad.iso"
-        self.image.write_bytes(b"x")
+    def play(self, *arguments, result=0):
+        with mock.patch.object(play, "play", return_value=result) as played:
+            code, _, err = self.run_main(["run", *arguments])
+        return code, played, err
 
-    def play(self, *arguments):
-        with (
-            mock.patch.object(disc, "verify"),
-            mock.patch.object(run_cmd, "run_game", return_value=0) as run_game,
-        ):
-            code, _, err = self.run_main(["run", "--iso", str(self.image), *arguments])
-        return code, run_game, err
-
-    def test_file_that_is_not_the_disc_is_refused_before_the_game_opens(self):
-        with mock.patch.object(run_cmd, "run_game", return_value=0) as run_game:
-            code, _, err = self.run_main(["run", "--iso", str(self.image)])
-        self.assertEqual(code, 1)
-        self.assertTrue(err.startswith("dwds: "))
-        run_game.assert_not_called()
-
-    def test_defaults_are_16_9_at_720(self):
-        code, run_game, _ = self.play()
+    def request(self, *arguments):
+        code, played, _ = self.play(*arguments)
         self.assertEqual(code, 0)
-        self.assertEqual(run_game.call_args.args[1:6], (self.image, "16:9", 720, False, []))
+        return played.call_args.args[1]
 
-    def test_options_and_extra_arguments_reach_the_game(self):
-        _, run_game, _ = self.play(
-            "--aspect", "21:9", "--res", "1440", "--fullscreen", "--", "--frames", "900"
+    def test_without_options_the_launcher_decides_everything(self):
+        self.assertEqual(self.request(), play.Request(extra=[]))
+        self.assertTrue(self.request().launcher)
+
+    def test_project_paths_and_the_environment_reach_the_run(self):
+        _, played, _ = self.play()
+        self.assertEqual(played.call_args.args[0], Paths.discover())
+        self.assertIs(played.call_args.args[2], os.environ)
+
+    def test_options_and_extra_arguments_reach_the_run(self):
+        found = self.request(
+            "--iso", "/x/Disco.iso", "--aspect", "21:9", "--res", "1440", "--fullscreen"
         )
-        self.assertEqual(run_game.call_args.args[2:6], ("21:9", 1440, True, ["--frames", "900"]))
+        self.assertEqual(
+            found,
+            play.Request(iso="/x/Disco.iso", res=1440, aspect="21:9", fullscreen=True, extra=[]),
+        )
+        found = self.request("--volume", "30", "--no-launcher", "--", "--frames", "900")
+        self.assertEqual(found, play.Request(volume=30, launcher=False, extra=["--frames", "900"]))
 
-    def test_unsupported_resolution_is_refused_by_the_parser(self):
-        code, run_game, _ = self.play("--res", "900")
-        self.assertEqual(code, 2)
-        run_game.assert_not_called()
+    def test_window_mode_can_be_asked_for(self):
+        self.assertIs(self.request("--no-fullscreen").fullscreen, False)
+        self.assertIsNone(self.request().fullscreen)
+
+    def test_limits_of_the_volume_are_accepted(self):
+        self.assertEqual(self.request("--volume", "0").volume, 0)
+        self.assertEqual(self.request("--volume", "100").volume, 100)
+
+    def test_unsupported_values_are_refused_by_the_parser(self):
+        bad = (["--res", "900"], ["--aspect", "16:10"], ["--volume", "101"])
+        bad += (["--volume", "-1"], ["--volume", "alto"])
+        for arguments in bad:
+            with self.subTest(arguments=arguments):
+                code, played, _ = self.play(*arguments)
+                self.assertEqual(code, 2)
+                played.assert_not_called()
+
+    def test_exit_code_is_the_result_of_the_run(self):
+        code, _, _ = self.play(result=3)
+        self.assertEqual(code, 3)
+
+    def test_help_tells_how_to_skip_the_launcher(self):
+        code, out, _ = self.run_main(["run", "--help"])
+        self.assertEqual(code, 0)
+        self.assertIn("--no-launcher", out)
+        self.assertIn("--volume", out)
 
 
 class InstallCommandTest(CliCase):
@@ -317,6 +364,7 @@ class InstallCommandTest(CliCase):
             mock.patch.object(setup_cmd, "run_setup", side_effect=self.step("setup")),
             mock.patch.object(regen, "run_regen", side_effect=self.step("regen")),
             mock.patch.object(build_cmd, "run_build", side_effect=self.step("build")),
+            mock.patch.object(launcher, "build_launcher", side_effect=self.step("launcher")),
         ):
             self.code, _, self.err = self.run_main(argv)
         return self.steps
@@ -324,7 +372,7 @@ class InstallCommandTest(CliCase):
     def test_install_runs_steps_in_order(self):
         self.assertEqual(
             self.recorded(["install", "--iso", str(self.iso)]),
-            ["verify", "setup", "regen:explore", "build"],
+            ["verify", "setup", "regen:explore", "build", "launcher"],
         )
         self.assertEqual(self.code, 0)
 

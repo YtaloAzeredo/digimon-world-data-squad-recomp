@@ -27,6 +27,9 @@ EXPECTED = {
     "vurecomp": "toolkit/build/tools/vurecomp",
     "memcard": "save_data/dwds.ps2",
     "states": "save_data/states",
+    "settings": "save_data/settings.json",
+    "launcher_source": "launcher/macos/main.swift",
+    "launcher": "build/launcher/dwds-launcher",
 }
 
 
@@ -42,10 +45,11 @@ class PathsTest(unittest.TestCase):
 
     def test_generated_and_saved_files_stay_in_ignored_folders(self):
         paths = Paths(Path("/r"))
-        for name in ("game_data", "generated", "game_build", "smoke_dir", "run_log"):
+        for name in ("game_data", "generated", "game_build", "smoke_dir", "run_log", "launcher"):
             with self.subTest(name=name):
                 self.assertIn(paths.build, getattr(paths, name).parents)
         self.assertEqual(paths.memcard.parent, Path("/r/save_data"))
+        self.assertEqual(paths.settings.parent, Path("/r/save_data"))
 
 
 if __name__ == "__main__":

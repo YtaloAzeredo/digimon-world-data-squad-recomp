@@ -14,6 +14,10 @@ HEALTHY = {
     "cmake": ("/opt/homebrew/bin/cmake", "cmake version 4.5.1"),
     "ninja": ("/opt/homebrew/bin/ninja", "1.13.2"),
     "clang++": ("/usr/bin/clang++", "Apple clang version 17.0.0"),
+    "swiftc": (
+        "/usr/bin/swiftc",
+        "swift-driver version: 1.127.15 Apple Swift version 6.2.4 (swiftlang-6.2.4.1.4)",
+    ),
     "bash": ("/opt/homebrew/bin/bash", "GNU bash, version 5.3.20(1)-release"),
     "curl": ("/usr/bin/curl", "curl 8.7.1"),
     "unzip": ("/usr/bin/unzip", "UnZip 6.00"),
@@ -94,8 +98,29 @@ class MachineTest(unittest.TestCase):
         self.assertEqual([r.name for r in requirements if not r.ok], [])
         self.assertEqual(
             [r.name for r in requirements],
-            ["python", "clang++", "cmake", "ninja", "bash", "curl", "unzip", "sdl2"],
+            ["python", "clang++", "swiftc", "cmake", "ninja", "bash", "curl", "unzip", "sdl2"],
         )
+
+    def test_swift_compiler_shows_the_version_of_the_language_not_of_the_driver(self):
+        which, run = self.machine()
+        req = self.requirement("swiftc", which, run)
+        self.assertTrue(req.ok)
+        self.assertIn("6.2.4", req.detail)
+        self.assertNotIn("1.127.15", req.detail)
+
+    def test_swift_compiler_without_the_driver_line_still_shows_its_version(self):
+        which, run = self.machine(swiftc=("/usr/bin/swiftc", "Apple Swift version 5.9 (x)"))
+        self.assertIn("5.9", self.requirement("swiftc", which, run).detail)
+
+    def test_swift_compiler_that_names_itself_another_way_still_shows_a_version(self):
+        which, run = self.machine(swiftc=("/usr/bin/swiftc", "swiftc 7.1.2"))
+        self.assertIn("7.1.2", self.requirement("swiftc", which, run).detail)
+
+    def test_missing_swift_compiler_is_reported(self):
+        which, run = self.machine(swiftc=None)
+        req = self.requirement("swiftc", which, run)
+        self.assertFalse(req.ok)
+        self.assertIn("xcode-select --install", req.hint)
 
     def test_missing_bash4_is_reported_with_brew_hint(self):
         which, run = self.machine(bash=("/bin/bash", "GNU bash, version 3.2.57(1)-release"))

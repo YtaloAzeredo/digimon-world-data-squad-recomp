@@ -14,6 +14,11 @@ Apple Silicon, por recompilação estática. Estado e pendências:
   copiado do `ps2-web-recomp`; a origem e o que mudou estão em
   `toolkit/README.md`.
 - Regras do jogo: os hooks em `src/hooks/` e os endereços em `config/`.
+- Launcher: `launcher/macos/main.swift` (Swift/AppKit, um arquivo só),
+  compilado pelo `./dwds build` com o `swiftc` das Command Line Tools em
+  `build/launcher/dwds-launcher`. Ele só mostra a janela e devolve as
+  escolhas em JSON; o resto (`tools/play.py`, `tools/launcher.py`,
+  `tools/settings.py`) é Python com testes.
 - Build do jogo para macOS: `CMakeLists.txt` da raiz, que liga o C++ gerado,
   o runtime e os hooks em `build/game/dwds_recomp`.
 - Lint e formatação do Python: `ruff` (`ruff.toml`), que não olha `toolkit/`.
@@ -23,10 +28,11 @@ Apple Silicon, por recompilação estática. Estado e pendências:
 ```sh
 ./dwds doctor                              # requisitos da máquina
 ./dwds install                             # verify + setup + regen --explore + build
-./dwds build                               # build: compila o jogo em build/game/
-./dwds run                                 # rodar: ABRE UMA JANELA COM SOM
+./dwds build                               # build: compila o jogo e o launcher em build/
+./dwds run                                 # rodar: ABRE O LAUNCHER E, DELE, O JOGO COM SOM
+./dwds run --no-launcher -- --frames 600   # rodar sem launcher: ABRE A JANELA DO JOGO por 10 s
 ./dwds smoke                               # rodar sem janela, 3600 quadros
-./dwds test                                # testes: Python, toolkit (ctest) e smoke
+./dwds test                                # testes: Python, toolkit (ctest), launcher e smoke
 python3 -m unittest discover -s tests -t . # só os testes do Python
 ruff check .                               # lint
 ruff format --check .                      # formatação (sem --check, corrige)
@@ -50,10 +56,18 @@ testes do Python que precisam do disco e o `smoke` são pulados e avisam.
   `./dwds test`), e registre a causa em `docs/STATUS.md`. Os comentários que
   vieram com os arquivos copiados ficam; código novo segue sem comentários.
 - Não edite o código gerado à mão.
-- Avise antes de abrir a janela do jogo (`./dwds run`). O que só uma pessoa
-  pode confirmar (imagem, som, controle, jogar até um ponto) é dito como "não
-  conferido", nunca como "funciona".
+- Avise antes de abrir qualquer janela: a do jogo e a do launcher
+  (`./dwds run`, ou o `dwds-launcher` sem `--self-test`). Nenhum teste
+  automático abre janela: o launcher é exercitado com `--self-test`, e o
+  layout é conferido pelo PNG de `--self-test --snapshot ARQUIVO`. O que só
+  uma pessoa pode confirmar (imagem, som, controle, jogar até um ponto) é
+  dito como "não conferido", nunca como "funciona".
 - Python compatível com 3.9 e sem dependência de terceiros.
-- Erros esperados sobem como `DwdsError`; só `tools/cli.py` os captura.
+- Erros esperados sobem como `DwdsError`; só `tools/cli.py` os captura. A
+  única exceção é o `tools/play.py`: a recusa da imagem escolhida vira aviso
+  na janela do launcher, e a falha ao guardar as escolhas vira aviso no
+  terminal, sem impedir o jogo de abrir.
+- O launcher em Swift compila sem avisos e não usa recurso recente da
+  linguagem (o modo é fixado com `-swift-version 5`).
 - Funções que chamam processos recebem `run` como parâmetro, para os testes
   não dependerem de processo real.

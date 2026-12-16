@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from tools.env import ISO_VARIABLE
+from tools.launcher import self_test, up_to_date
 from tools.paths import Paths
 from tools.smoke import run_smoke
 
@@ -36,6 +37,7 @@ def run_tests(
     env: Mapping[str, str],
     run: Callable = subprocess.run,
     smoke: Callable = run_smoke,
+    launcher_test: Callable = self_test,
 ) -> int:
     print("== testes do Python", flush=True)
     unit_env = dict(env)
@@ -52,6 +54,15 @@ def run_tests(
                 return failed("testes do toolkit", done.returncode)
     else:
         print("testes do toolkit pulados: o toolkit ainda não foi preparado (rode ./dwds setup)")
+    if up_to_date(paths):
+        print("== launcher", flush=True)
+        launcher_test(paths)
+        print("launcher ok: as escolhas enviadas voltaram iguais, sem abrir janela")
+    else:
+        print(
+            "teste do launcher pulado: ele não foi compilado ou é mais velho que o fonte "
+            "(rode ./dwds build)"
+        )
     if image is None:
         print("smoke pulado: nenhuma imagem do disco indicada (use --iso ou defina DWDS_ISO)")
         return 0

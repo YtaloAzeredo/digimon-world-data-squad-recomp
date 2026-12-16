@@ -3,7 +3,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from tools.env import parse_env_file, resolve_iso
+from tools.env import configured_iso, parse_env_file, resolve_iso, write_iso
 from tools.errors import DwdsError
 
 SPACED = "Digimon World - Data Squad.iso"
@@ -87,6 +87,83 @@ class ResolveIsoTest(unittest.TestCase):
         image = self.image("casa")
         with unittest.mock.patch.dict("os.environ", {"HOME": str(self.tmp)}):
             self.assertEqual(resolve_iso(f"~/casa/{SPACED}", {}, self.env_file), image)
+
+
+class WriteIsoTest(unittest.TestCase):
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.tmp = Path(holder.name).resolve()
+        self.env_file = self.tmp / ".env"
+        self.image = self.tmp / "jogos" / SPACED
+
+    def saved(self):
+        return configured_iso(None, {}, self.env_file)
+
+    def lines(self):
+        return self.env_file.read_text(encoding="utf-8").splitlines()
+
+    def test_file_is_created_when_there_is_none(self):
+        write_iso(self.env_file, self.image)
+        self.assertEqual(self.saved(), self.image)
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_empty_value_copied_from_the_example_is_filled(self):
+        self.env_file.write_text("DWDS_ISO=\n")
+        write_iso(self.env_file, self.image)
+        self.assertEqual(self.saved(), self.image)
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_line_already_there_is_replaced_in_its_place(self):
+        self.env_file.write_text("# meu disco\nDWDS_ISO=/antigo.iso\nOUTRA=1\n")
+        write_iso(self.env_file, self.image)
+        self.assertEqual(self.saved(), self.image)
+        found = self.lines()
+        self.assertEqual((found[0], found[2]), ("# meu disco", "OUTRA=1"))
+        self.assertEqual(len(found), 3)
+
+    def test_line_is_added_at_the_end_when_the_variable_is_not_there(self):
+        self.env_file.write_text("OUTRA=1\n# fim")
+        write_iso(self.env_file, self.image)
+        self.assertEqual(self.saved(), self.image)
+        self.assertEqual(self.lines()[:2], ["OUTRA=1", "# fim"])
+        self.assertEqual(len(self.lines()), 3)
+        self.assertTrue(self.env_file.read_text(encoding="utf-8").endswith("\n"))
+
+    def test_commented_line_is_kept_and_does_not_count_as_the_variable(self):
+        self.env_file.write_text("# DWDS_ISO=/exemplo.iso\n")
+        write_iso(self.env_file, self.image)
+        self.assertEqual(self.lines()[0], "# DWDS_ISO=/exemplo.iso")
+        self.assertEqual(self.saved(), self.image)
+
+    def test_repeated_lines_become_one(self):
+        self.env_file.write_text("DWDS_ISO=/a.iso\nOUTRA=1\n DWDS_ISO = /b.iso\n")
+        write_iso(self.env_file, self.image)
+        self.assertEqual(self.saved(), self.image)
+        self.assertEqual(len(self.lines()), 2)
+        self.assertEqual(self.lines()[1], "OUTRA=1")
+
+    def test_path_with_spaces_quotes_and_accents_comes_back_the_same(self):
+        for name in (SPACED, "edição 'do' dono.iso", 'com "aspas" no meio.iso', '"entre aspas"'):
+            with self.subTest(name=name):
+                image = self.tmp / "jogos de ps2" / name
+                write_iso(self.env_file, image)
+                self.assertEqual(self.saved(), image)
+
+    def test_file_that_is_not_utf_8_is_an_expected_error_and_is_not_touched(self):
+        content = "DWDS_ISO=/edição.iso\n".encode("latin-1")
+        self.env_file.write_bytes(content)
+        with self.assertRaisesRegex(DwdsError, "UTF-8"):
+            self.saved()
+        with self.assertRaisesRegex(DwdsError, "UTF-8"):
+            write_iso(self.env_file, self.image)
+        self.assertEqual(self.env_file.read_bytes(), content)
+
+    def test_path_that_does_not_fit_in_one_line_is_refused_and_the_file_is_not_touched(self):
+        self.env_file.write_text("DWDS_ISO=/antigo.iso\n")
+        with self.assertRaisesRegex(DwdsError, "quebra de linha"):
+            write_iso(self.env_file, self.tmp / "duas\nlinhas.iso")
+        self.assertEqual(self.lines(), ["DWDS_ISO=/antigo.iso"])
 
 
 if __name__ == "__main__":

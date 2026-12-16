@@ -105,3 +105,15 @@ class Paths:
     @property
     def states(self) -> Path:
         return self.root.joinpath("save_data", "states")
+
+    @property
+    def settings(self) -> Path:
+        return self.root.joinpath("save_data", "settings.json")
+
+    @property
+    def launcher_source(self) -> Path:
+        return self.root.joinpath("launcher", "macos", "main.swift")
+
+    @property
+    def launcher(self) -> Path:
+        return self.root.joinpath("build", "launcher", "dwds-launcher")

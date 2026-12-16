@@ -48,12 +48,13 @@ Tudo o que é gerado na sua máquina vai para pastas fora do git:
 | `build/game-data/` | link para a sua imagem, executável extraído do disco, endereços e programas de VU1 anotados |
 | `build/generated/` | C++ gerado a partir do jogo |
 | `build/game/` | o executável `dwds_recomp` |
+| `build/launcher/` | o launcher compilado (`dwds-launcher`) |
 | `toolkit/build/` | as ferramentas do toolkit (`eerecomp`, `vurecomp`) e o build usado pela exploração |
 | `toolkit/third_party/wgpu-native/` | a biblioteca de GPU baixada pelo `setup` |
 | `build/smoke/` | log e quadros da checagem sem janela |
 | `build/last-run.log` | log da última execução com janela |
 | `build/runs/` | logs das execuções anteriores, um por execução |
-| `save_data/` | memory card (`dwds.ps2`) e estados de depuração (`states/`) |
+| `save_data/` | memory card (`dwds.ps2`), escolhas do launcher (`settings.json`) e estados de depuração (`states/`) |
 
 ## O que já foi conferido no Mac
 
@@ -65,10 +66,10 @@ Conferido num Mac com Apple Silicon (o modelo do chip e as medições ficam em
 - `./dwds smoke`: sem janela, o jogo passa pelos logos, pelo vídeo de
   abertura, pela tela título e entra nos diálogos da introdução do New Game,
   sem código faltando nem chamada de sistema desconhecida.
-- `./dwds run` por 15 segundos: a janela abre pela GPU (Metal) e mantém 60
+- O jogo com janela por 15 segundos: ela abre pela GPU (Metal) e mantém 60
   quadros por segundo em 16:9 a 1080 linhas, nos logos e no vídeo de abertura.
-- `./dwds test`: os testes do Python, os testes sintéticos do toolkit e o
-  smoke passam.
+- `./dwds test`: os testes do Python, os testes sintéticos do toolkit, o
+  autoteste do launcher (sem abrir janela) e o smoke passam.
 
 - Uma sessão jogada por uma pessoa, a 1080 linhas: novo jogo, primeira área,
   batalha e save funcionaram, com imagem, som e controle. Houve quedas de
@@ -78,7 +79,8 @@ Conferido num Mac com Apple Silicon (o modelo do chip e as medições ficam em
   numa batalha, de 480 a 2160 linhas: a 720 linhas tudo o que foi medido cabe
   na velocidade cheia.
 
-Ainda **não conferido**: a velocidade com janela nesses mesmos trechos, o
+Ainda **não conferido**: a janela do launcher e o volume do jogo (vistos e
+ouvidos por uma pessoa), a velocidade com janela nesses mesmos trechos, o
 jogo a 720 linhas visto por uma pessoa, teclado e controle físico um a um,
 tela cheia, 4:3 e 21:9, e Macs com Intel.
 
@@ -88,7 +90,7 @@ tela cheia, 4:3 e 21:9, e Macs com Intel.
 
 - macOS em Apple Silicon.
 - Xcode Command Line Tools (`xcode-select --install`), que trazem `git`,
-  `clang` e Python 3.9 ou mais novo.
+  `clang`, `swiftc` (compila o launcher) e Python 3.9 ou mais novo.
 - [Homebrew](https://brew.sh) e os pacotes:
 
   ```sh
@@ -110,7 +112,9 @@ versões japonesa e europeia são outros executáveis e não são aceitas.
 imagem faz a mesma conferência antes de começar.
 
 A imagem é indicada, nesta ordem, pela opção `--iso CAMINHO`, pela variável
-de ambiente `DWDS_ISO` ou pelo arquivo `.env` na raiz do projeto.
+de ambiente `DWDS_ISO` ou pelo arquivo `.env` na raiz do projeto. Para jogar,
+ela também pode ser escolhida na janela do launcher, que grava a escolha no
+`.env`.
 
 ### Instalação
 
@@ -130,8 +134,9 @@ fora do git. Depois:
 ```
 
 O `install` confere o disco, baixa a biblioteca de GPU `wgpu-native`, compila
-as ferramentas do toolkit, gera o C++ do jogo e compila o executável. Leva
-alguns minutos e precisa de internet na primeira vez, só para a `wgpu-native`.
+as ferramentas do toolkit, gera o C++ do jogo e compila o executável e o
+launcher. Leva alguns minutos e precisa de internet na primeira vez, só para a
+`wgpu-native`.
 
 ### Jogar
 
@@ -139,16 +144,45 @@ alguns minutos e precisa de internet na primeira vez, só para a `wgpu-native`.
 ./dwds run
 ```
 
-| Opção | Efeito |
+O `run` abre o launcher, uma janela onde você escolhe antes de jogar:
+
+| Na janela | Escolhas |
 |---|---|
-| `--aspect 4:3`, `16:9` ou `21:9` | proporção da tela (padrão: `16:9`) |
-| `--res 480`, `720`, `1080`, `1440` ou `2160` | resolução interna, em linhas (padrão: `720`) |
-| `--fullscreen` | abre em tela cheia |
+| Jogo | o arquivo da imagem do disco; "Procurar…" abre o seletor de arquivos |
+| Resolução | 480p (original), 720p, 1080p, 1440p ou 4K |
+| Proporção | 4:3 (original), 16:9 ou 21:9 |
+| Tela cheia | sim ou não |
+| Volume | de 0% a 100% |
+
+"Jogar" (ou Enter) abre o jogo com essas escolhas e as guarda em
+`save_data/settings.json` para a próxima vez. "Sair", Esc ou fechar a janela
+não abre nada. Na primeira vez valem 720p, 16:9, janela e volume 100%.
+
+A imagem escolhida é conferida antes de o jogo abrir. Se o arquivo não for o
+disco suportado, o launcher volta com o motivo em vermelho e espera outra
+escolha; o detalhe técnico sai no terminal. Uma imagem diferente da que
+estava configurada é gravada no `.env`, e passa a valer para os outros
+comandos também.
+
+| Opção do `run` | Efeito |
+|---|---|
+| `--res 480`, `720`, `1080`, `1440` ou `2160` | o launcher abre com essa resolução interna, em linhas |
+| `--aspect 4:3`, `16:9` ou `21:9` | o launcher abre com essa proporção |
+| `--fullscreen` / `--no-fullscreen` | o launcher abre com tela cheia marcada ou desmarcada |
+| `--volume N` | o launcher abre com esse volume, de 0 a 100 |
+| `--iso CAMINHO` | o launcher abre com essa imagem |
+| `--no-launcher` | pula o launcher: abre o jogo direto, com as últimas escolhas mais as opções dadas, e não grava nada. É o modo para scripts |
 | `-- ARGUMENTOS` | repassa argumentos ao executável do jogo |
 
 A resolução interna é o que mais pesa na placa de vídeo. Se o jogo engasgar
 (quadros caindo e som falhando), escolha uma resolução menor: as medidas por
-resolução estão em [docs/STATUS.md](docs/STATUS.md).
+resolução estão em [docs/STATUS.md](docs/STATUS.md). Se a placa de vídeo não
+comportar a resolução pedida, o jogo usa a maior que cabe e o `run` avisa ao
+fechar.
+
+O volume vale para todo o som do jogo. 0% é silêncio e 100% é o som original;
+no meio, a escala foi feita para acompanhar o ouvido (50% deve soar perto de
+metade).
 
 Qualquer controle que a SDL2 reconheça deve funcionar. O teclado age como o
 controle 1, com as teclas padrão do toolkit:
@@ -194,10 +228,10 @@ só endereços, nenhum byte do jogo).
 | `./dwds install [--iso CAMINHO]` | `verify`, `setup`, `regen --explore` e `build`, nessa ordem; para no primeiro erro |
 | `./dwds setup` | baixa a `wgpu-native` (só na primeira vez) e compila as ferramentas do toolkit |
 | `./dwds regen [--iso CAMINHO] [--explore] [-- ARGUMENTOS]` | gera o C++ do jogo em `build/generated/`; com `--explore`, roda antes o jogo sem janela para anotar os programas de VU1 e os endereços (os argumentos depois de `--` vão para o `port.sh` do toolkit) |
-| `./dwds build [--jobs N]` | compila o jogo em `build/game/`; o paralelismo padrão sai dos núcleos e da memória da máquina |
-| `./dwds run [opções]` | executa o jogo numa janela (ver acima) |
+| `./dwds build [--jobs N]` | compila o jogo em `build/game/` e o launcher em `build/launcher/`; o paralelismo padrão sai dos núcleos e da memória da máquina |
+| `./dwds run [opções]` | abre o launcher e, dele, o jogo numa janela (ver acima) |
 | `./dwds smoke [--iso CAMINHO]` | roda 3600 quadros sem janela, confere o log e os quadros e deixa as imagens em `build/smoke/png/` |
-| `./dwds test [--iso CAMINHO]` | testes do Python, testes do toolkit e `smoke`; avisa o que pulou e por quê |
+| `./dwds test [--iso CAMINHO]` | testes do Python, testes do toolkit, autoteste do launcher (sem abrir janela) e `smoke`; avisa o que pulou e por quê |
 
 Variáveis de ambiente:
 
@@ -213,7 +247,19 @@ Variáveis de ambiente:
 ```sh
 python3 -m unittest discover -s tests -t . # testes do Python
 ruff check . && ruff format --check .      # lint e formatação
-./dwds test                                # tudo: Python, toolkit e smoke
+./dwds test                                # tudo: Python, toolkit, launcher e smoke
+```
+
+**Mudar o launcher.** A janela é um programa Swift/AppKit de um arquivo só,
+`launcher/macos/main.swift`, compilado pelo `./dwds build` com o `swiftc` das
+Command Line Tools. Ele só mostra a janela e devolve as escolhas em uma linha
+de JSON; preferências, conferência da imagem e abertura do jogo ficam no
+`dwds` (`tools/play.py`, `tools/launcher.py`, `tools/settings.py`). Para
+conferir o layout sem abrir janela:
+
+```sh
+build/launcher/dwds-launcher --res 720 --aspect 16:9 --volume 80 --fullscreen 0 \
+  --self-test --snapshot /tmp/launcher.png
 ```
 
 **Mudar o toolkit.** O código em `toolkit/` é do projeto: edite direto, como

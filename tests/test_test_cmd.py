@@ -1,5 +1,6 @@
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from tools import test_cmd
+from tools.launcher import LauncherError
 from tools.paths import Paths
 
 
@@ -22,29 +24,45 @@ class RunTestsTest(unittest.TestCase):
         self.codes = {}
         self.smoked = []
         self.smoke_code = 0
+        self.order = []
+        self.launcher_error = None
 
     def ready(self):
-        self.paths.gpu_library.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.gpu_library.write_bytes(b"x")
-        self.paths.exe.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.exe.write_bytes(b"x")
+        built = (self.paths.gpu_library, self.paths.exe, self.paths.launcher)
+        for path in (self.paths.launcher_source, *built):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+        os.utime(self.paths.launcher_source, (1_700_000_000, 1_700_000_000))
 
     def fake_run(self, argv, **options):
         self.calls.append(list(argv))
         self.envs.append(options.get("env"))
         stage = "ctest" if argv[0] == "ctest" else argv[1]
+        self.order.append(stage)
         return subprocess.CompletedProcess(argv, self.codes.get(stage, 0))
 
     def fake_smoke(self, paths, image, env):
         self.smoked.append(image)
+        self.order.append("smoke")
         return self.smoke_code
+
+    def fake_launcher(self, paths):
+        self.order.append("launcher")
+        if self.launcher_error:
+            raise self.launcher_error
 
     def check(self, image="default"):
         image = self.image if image == "default" else image
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = test_cmd.run_tests(
-                self.paths, image, 3, {"PATH": "/bin"}, run=self.fake_run, smoke=self.fake_smoke
+                self.paths,
+                image,
+                3,
+                {"PATH": "/bin"},
+                run=self.fake_run,
+                smoke=self.fake_smoke,
+                launcher_test=self.fake_launcher,
             )
         return code, out.getvalue()
 
@@ -73,6 +91,37 @@ class RunTestsTest(unittest.TestCase):
             ],
         )
         self.assertEqual(self.smoked, [self.image])
+
+    def test_launcher_answers_without_a_window_after_the_toolkit_and_before_the_smoke(self):
+        self.ready()
+        code, out = self.check()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.order, ["-m", "-S", "--build", "ctest", "launcher", "smoke"])
+        self.assertIn("launcher ok", out)
+
+    def test_skips_the_launcher_before_the_build_and_says_so(self):
+        code, out = self.check()
+        self.assertEqual(code, 0)
+        self.assertNotIn("launcher", self.order)
+        self.assertIn("teste do launcher pulado", out)
+        self.assertIn("./dwds build", out)
+
+    def test_launcher_older_than_its_source_is_not_approved(self):
+        self.ready()
+        os.utime(self.paths.launcher, (1_600_000_000, 1_600_000_000))
+        code, out = self.check()
+        self.assertEqual(code, 0)
+        self.assertNotIn("launcher", self.order)
+        self.assertNotIn("launcher ok", out)
+        self.assertIn("teste do launcher pulado", out)
+        self.assertIn("./dwds build", out)
+
+    def test_launcher_that_answers_wrong_stops_before_the_smoke(self):
+        self.ready()
+        self.launcher_error = LauncherError("o launcher devolveu escolhas diferentes")
+        with self.assertRaisesRegex(LauncherError, "diferentes"):
+            self.check()
+        self.assertEqual(self.smoked, [])
 
     def test_python_tests_run_from_the_project_root_and_see_the_image(self):
         seen = {}

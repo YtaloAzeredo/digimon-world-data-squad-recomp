@@ -279,6 +279,7 @@ void tick() {
     static const char *const mute = std::getenv("PS2_SPU2_MUTE");
     static const bool mute_music = mute && std::strcmp(mute, "music") == 0, mute_voices = mute && std::strcmp(mute, "voices") == 0;
     static const bool levels = std::getenv("PS2_SPU2_LEVELS") != nullptr;
+    static const int volume = volume_percent(std::getenv("PS2_VOLUME"));
     static double voice_energy = 0, music_energy = 0;
     static std::uint64_t level_samples = 0;
     std::int32_t voices[2][kBatch][2] = {};
@@ -339,7 +340,10 @@ void tick() {
         std::fprintf(stderr, "[spu2] %.1f voices per batch (attack %.1f decay %.1f sustain %.1f release %.1f)\n", static_cast<double>(active) / ticks,
                      static_cast<double>(phases[1]) / ticks, static_cast<double>(phases[2]) / ticks, static_cast<double>(phases[3]) / ticks, static_cast<double>(phases[4]) / ticks);
     if (g_record) g_audio.insert(g_audio.end(), out, out + kBatch * 2);
-    if (g_sink) g_sink(out, kBatch);
+    if (g_sink) {
+        apply_volume(out, kBatch * 2, volume);
+        g_sink(out, kBatch);
+    }
     feed_input(0);
     feed_input(1);
     g_next_tick += kBatch * kCyclesPerSample;
@@ -593,6 +597,20 @@ void dma(int core, std::uint32_t madr, std::uint32_t words, bool to_spu, int cha
 void stop_dma(int core) { g_cores[core].transfers.clear(); }
 
 void set_sink(std::function<void(const std::int16_t *, std::size_t)> sink) { g_sink = std::move(sink); }
+
+int volume_percent(const char *text) {
+    if (!text || !*text) return 100;
+    char *end = nullptr;
+    const long value = std::strtol(text, &end, 10);
+    if (*end) return 100;
+    return static_cast<int>(std::clamp(value, 0l, 100l));
+}
+
+void apply_volume(std::int16_t *samples, std::size_t count, int percent) {
+    if (percent >= 100) return;
+    const std::int32_t gain = percent <= 0 ? 0 : percent * percent;
+    for (std::size_t n = 0; n < count; ++n) samples[n] = static_cast<std::int16_t>(samples[n] * gain / 10000);
+}
 
 void dump_voices() {
     for (int c = 0; c < 2; ++c)

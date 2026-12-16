@@ -16,6 +16,7 @@ from tools.run_cmd import (
     SCALES,
     learn_summary,
     prepare_learning,
+    reduced_resolution,
     run_argv,
     run_env,
     run_game,
@@ -64,7 +65,7 @@ class SettingsTest(RunCase):
             window_size("16:9", 900)
 
     def test_env_for_default_settings(self):
-        env = run_env(self.paths, DEFAULT_ASPECT, DEFAULT_RES, {})
+        env = run_env(self.paths, DEFAULT_ASPECT, DEFAULT_RES, 100, {})
         self.assertEqual(
             (env["PS2_ASPECT"], env["PS2_SCALE"], env["PS2_WINDOW_SIZE"]),
             ("16:9", "2", "2560x1440"),
@@ -76,26 +77,41 @@ class SettingsTest(RunCase):
         self.assertEqual(env["PS2_TITLE_STATS"], "1")
 
     def test_env_for_1080_lines(self):
-        env = run_env(self.paths, "16:9", 1080, {})
+        env = run_env(self.paths, "16:9", 1080, 100, {})
         self.assertEqual((env["PS2_SCALE"], env["PS2_WINDOW_SIZE"]), ("3", "1920x1080"))
 
     def test_env_for_original_resolution_in_4_3(self):
-        env = run_env(self.paths, "4:3", 480, {})
+        env = run_env(self.paths, "4:3", 480, 100, {})
         self.assertEqual(
             (env["PS2_ASPECT"], env["PS2_SCALE"], env["PS2_WINDOW_SIZE"]), ("4:3", "1", "1280x960")
         )
 
     def test_env_respects_quit_keys_already_set(self):
-        env = run_env(self.paths, "16:9", 1080, {"PS2_QUIT_KEYS": "f10", "PS2_TITLE_STATS": "0"})
+        base = {"PS2_QUIT_KEYS": "f10", "PS2_TITLE_STATS": "0"}
+        env = run_env(self.paths, "16:9", 1080, 100, base)
         self.assertEqual(env["PS2_QUIT_KEYS"], "f10")
         self.assertEqual(env["PS2_TITLE_STATS"], "0")
 
     def test_env_keeps_what_was_already_there_and_does_not_change_it(self):
         base = {"PATH": "/usr/bin", "PS2_SCALE": "6"}
-        env = run_env(self.paths, "16:9", 720, base)
+        env = run_env(self.paths, "16:9", 720, 100, base)
         self.assertEqual(env["PATH"], "/usr/bin")
         self.assertEqual(env["PS2_SCALE"], "2")
         self.assertEqual(base, {"PATH": "/usr/bin", "PS2_SCALE": "6"})
+
+    def test_env_carries_the_chosen_volume(self):
+        self.assertEqual(run_env(self.paths, "16:9", 720, 100, {})["PS2_VOLUME"], "100")
+        self.assertEqual(run_env(self.paths, "16:9", 720, 35, {})["PS2_VOLUME"], "35")
+        self.assertEqual(run_env(self.paths, "16:9", 720, 0, {})["PS2_VOLUME"], "0")
+
+    def test_volume_already_in_the_environment_does_not_win_over_the_choice(self):
+        env = run_env(self.paths, "16:9", 720, 80, {"PS2_VOLUME": "5"})
+        self.assertEqual(env["PS2_VOLUME"], "80")
+
+    def test_volume_out_of_range_is_refused(self):
+        for volume in (-1, 101):
+            with self.subTest(volume=volume), self.assertRaisesRegex(DwdsError, "0 a 100"):
+                run_env(self.paths, "16:9", 720, volume, {})
 
     def test_argv(self):
         argv = run_argv(self.paths, True, ["--frames", "900"])
@@ -146,6 +162,12 @@ class LogTest(RunCase):
         )
         self.assertIsNone(stop_reason("x\n"))
 
+    def test_resolution_reduced_by_the_video_card(self):
+        line = "[gpu] PS2_SCALE=5 is more than this adapter can hold; using 3\n"
+        self.assertEqual(reduced_resolution("boot\n" + line), 1080)
+        self.assertIsNone(reduced_resolution("boot\n"))
+        self.assertIsNone(reduced_resolution(line.replace("using 3", "using 9")))
+
 
 class RunGameTest(RunCase):
     def setUp(self):
@@ -169,7 +191,7 @@ class RunGameTest(RunCase):
         kwargs["stdout"].write(self.log)
         return subprocess.CompletedProcess(argv, 0)
 
-    def play(self, aspect="16:9", res=1080, runner=None):
+    def play(self, aspect="16:9", res=1080, volume=100, runner=None):
         with contextlib.redirect_stdout(self.output):
             return run_game(
                 self.paths,
@@ -177,6 +199,7 @@ class RunGameTest(RunCase):
                 aspect,
                 res,
                 False,
+                volume,
                 [],
                 {"PATH": "/usr/bin"},
                 run=runner or self.game,
@@ -197,8 +220,26 @@ class RunGameTest(RunCase):
         argv, kwargs = self.calls[0]
         self.assertIn("--window", argv)
         self.assertEqual(kwargs["env"]["PS2_WINDOW_SIZE"], "1920x1080")
+        self.assertEqual(kwargs["env"]["PS2_VOLUME"], "100")
         self.assertTrue(self.learning_ready)
         self.assertTrue(self.states_ready)
+
+    def test_chosen_volume_reaches_the_game(self):
+        self.install()
+        self.play(volume=20)
+        self.assertEqual(self.calls[0][1]["env"]["PS2_VOLUME"], "20")
+
+    def test_report_tells_when_the_video_card_lowered_the_resolution(self):
+        self.install()
+        self.log = "[gpu] PS2_SCALE=5 is more than this adapter can hold; using 4\n" + SPEED_LOG
+        self.play()
+        self.assertIn("1440", self.output.getvalue())
+        self.assertIn("placa de vídeo", self.output.getvalue())
+
+    def test_report_says_nothing_about_resolution_when_it_was_kept(self):
+        self.install()
+        self.play()
+        self.assertNotIn("placa de vídeo", self.output.getvalue())
 
     def test_output_goes_to_the_run_log(self):
         self.install()

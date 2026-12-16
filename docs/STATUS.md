@@ -14,6 +14,11 @@ muita animação. A causa principal é o custo da resolução de 1080 linhas na
 placa de vídeo; por isso o padrão do `run` passou para 720 linhas. A
 investigação está em "Sessão jogada" e as medidas em "Desempenho", abaixo.
 
+O `./dwds run` abre um launcher: uma janela nativa do macOS onde se escolhe a
+imagem do jogo, a resolução (até 4K), a proporção, a tela cheia e o volume. A
+lógica e o layout foram conferidos sem abrir janela; a janela de verdade e o
+som ainda não foram vistos por uma pessoa (ver "Launcher", abaixo).
+
 O projeto é independente: o toolkit e as regras do jogo estão copiados neste
 repositório, sem submódulos (ver "Projeto independente", abaixo). As cópias
 saíram destes commits:
@@ -31,16 +36,18 @@ Num Mac com chip Apple M4.
 
 | O quê | Como | Resultado |
 |---|---|---|
-| Requisitos | `./dwds doctor` | 8 de 8 |
+| Requisitos | `./dwds doctor` | 9 de 9 |
 | Disco | `./dwds verify` | executável e SHA-1 conferem |
 | Toolkit | `./dwds setup` | `eerecomp` e `vurecomp` compilados para arm64 a partir de `toolkit/` |
 | Geração | `./dwds regen --explore` | 95 unidades de C++ e 61 programas de VU1 (20 alvos de salto), os mesmos números do port de referência; nenhuma rodada extra de exploração foi necessária |
-| Build | `./dwds build` | 143 passos, sem avisos; executável arm64 ligado a SDL2 e Metal |
+| Build | `./dwds build` | sem avisos; executável arm64 ligado a SDL2 e Metal |
 | Boot sem janela | `./dwds smoke` | 3600 quadros, 12 imagens distintas, sem código faltando, sem chamada de sistema desconhecida e sem módulo do IOP faltando |
-| Janela | `./dwds run -- --frames 900` | abre e fecha sozinha, desenha por WebGPU sobre Metal, 59,9 a 60,0 quadros por segundo em 16:9 a 1080 linhas; o memory card é montado vazio (o arquivo `save_data/dwds.ps2` só nasce quando o jogo grava no cartão) |
-| Testes do toolkit | `./dwds test` | 7 de 7 no `ctest`, em arm64 |
+| Janela | `./dwds run --no-launcher --res 1080 -- --frames 900` | abre e fecha sozinha, desenha por WebGPU sobre Metal, 59,9 a 60,0 quadros por segundo em 16:9 a 1080 linhas; o memory card é montado vazio (o arquivo `save_data/dwds.ps2` só nasce quando o jogo grava no cartão) |
+| Testes do toolkit | `./dwds test` | 8 de 8 no `ctest`, em arm64 |
+| Launcher sem janela | `./dwds test` | compila sem avisos; no autoteste, as escolhas enviadas voltam iguais nas 15 combinações de resolução e proporção, com imagem de nome com espaços, aspas e acentos |
+| Jogo pelo fluxo novo | `./dwds run --no-launcher --volume 0 --no-fullscreen -- --frames 600` | abre e fecha sozinho com código 0, a 60,1 quadros por segundo, com o áudio ativo; nada é gravado nas preferências |
 | Testes do Python | `./dwds test` | todos passam, inclusive o do disco real |
-| Instalação do zero | cópia só dos arquivos versionáveis (171) numa pasta nova, sem submódulos: `./dwds doctor`, `./dwds install --iso`, `./dwds test --iso` | os três terminam com 0, baixando só a `wgpu-native`; os 12 quadros do smoke são os mesmos de antes da migração; nada gerado aparece no `git status` da cópia e nenhum arquivo versionado é alterado |
+| Instalação do zero | cópia só dos arquivos versionáveis numa pasta nova, sem submódulos: `./dwds doctor`, `./dwds install --iso`, `./dwds test --iso` | os três terminam com 0, baixando só a `wgpu-native`; os 12 quadros do smoke são os mesmos de antes da migração; nada gerado aparece no `git status` da cópia e nenhum arquivo versionado é alterado |
 
 O que as imagens do `smoke` mostram, por quadro: 300 logo da Bandai Namco
 Games; 600 logo da BEC; 900 vídeo de abertura; 1200 logo do título com o
@@ -50,6 +57,10 @@ com a captura do port de referência.
 
 ## Não conferido
 
+- A janela do launcher vista por uma pessoa: abrir na frente das outras,
+  Enter, Esc, "Procurar…" e o seletor de arquivos.
+- O volume ouvido por uma pessoa: 0% mudo, 50% mais baixo, 100% como antes.
+- As resoluções de 1440 e 2160 linhas com janela.
 - Teclado e controle físico, um a um: a sessão jogada usou um deles e não
   foi dito qual.
 - A velocidade com janela na primeira área, em batalha e no save: as medidas
@@ -144,6 +155,7 @@ arquivos, listados em `toolkit/README.md`):
 | `toolkit/scripts/port.sh` | passa a respeitar `PS2_NINJA_JOBS`, para o build da exploração não esgotar a memória | não: é limite de paralelismo |
 | `toolkit/runtime/src/gs/queue.cpp` e `toolkit/tests/render_queue_wake_test.cpp` | correção de macOS nº 1 (abaixo) | sim |
 | `toolkit/tests/gt3_state_test.cpp` | teste desatualizado do toolkit (abaixo) | não: não é de macOS |
+| `toolkit/runtime/src/iop/spu2.cpp`, `spu2.hpp` e `toolkit/tests/spu2_volume_test.cpp` | volume do jogo pela variável `PS2_VOLUME` (ver "Launcher") | não: é recurso novo |
 
 ## Correções de macOS
 
@@ -181,6 +193,46 @@ não aponta para ponto flutuante nem para código gerado.
 A mudança atualiza o teste (versão 8, versões inválidas 0, 1 e 9, uma unidade
 registrada) e mantém todas as outras conferências. Com ela, o teste confere
 salvar e carregar estado em arm64 e passa.
+
+## Launcher
+
+Pedido do dono: o jogo sempre abre por um launcher, com resolução até 4K,
+volume e a opção de procurar o arquivo da imagem.
+
+- **A janela** é um programa Swift/AppKit de um arquivo
+  (`launcher/macos/main.swift`), compilado pelo `./dwds build` com o `swiftc`
+  das Command Line Tools. Ela recebe os valores iniciais por argumentos e
+  devolve as escolhas em uma linha de JSON; não lê nem grava arquivo nenhum.
+- **O `dwds`** cuida do resto: lembra as escolhas em
+  `save_data/settings.json`, confere a imagem escolhida antes de abrir o
+  jogo (se não é o disco suportado, a janela volta com o motivo), grava a
+  imagem nova no `.env` e abre o jogo.
+- **O volume** é aplicado no runtime, nas amostras entregues para tocar, com
+  ganho de (volume / 100)². Em 100 as amostras não são tocadas, e o som é o
+  de antes, bit a bit. O que o jogo lê de volta do chip de som e a gravação
+  de `PS2_DUMP_AUDIO` ficam sem o ganho.
+- **Para scripts**, `./dwds run --no-launcher` abre o jogo direto, com as
+  últimas escolhas mais as opções dadas, sem gravar nada.
+
+Como foi conferido, sem abrir a janela do launcher:
+
+- A conta do volume tem um teste sintético no toolkit (`spu2_volume`).
+- A lógica do `dwds` tem testes do Python sem processo real: preferências,
+  gravação do `.env`, protocolo com a janela e o fluxo inteiro do `run`
+  (cancelar, imagem ausente, arquivo que sumiu, disco errado seguido de um
+  certo, imagem trocada, `--no-launcher`).
+- Não conseguir gravar as preferências ou o `.env` vira um aviso no terminal,
+  e o jogo abre assim mesmo.
+- O programa da janela roda no `./dwds test` com `--self-test`: monta os
+  mesmos controles, não mostra nada e devolve as escolhas lidas dos
+  controles.
+- O layout foi conferido por imagem: `--self-test --snapshot ARQUIVO` grava
+  um PNG da janela montada. Vistos assim: sem imagem escolhida, com imagem,
+  e com o aviso em vermelho de disco recusado, no modo escuro do sistema.
+- Os 12 quadros do `smoke` continuam idênticos, byte a byte, aos de antes.
+
+O que essa conferência não cobre está em "Não conferido": a janela de
+verdade na tela e o som.
 
 ## Regra de parada: contagem
 
@@ -339,14 +391,12 @@ resolução.
   de VU1 traduzidos: batalha com animações de ataque, save e um lugar com
   muita animação. As linhas `[speed]` do log confirmam ou não as medidas
   feitas sem janela.
-- Launcher pedido pelo dono: `./dwds run` passa a abrir por um launcher com
-  escolha de resolução (até 4K), de volume e do arquivo da imagem do jogo.
+- O dono conferir o launcher e o volume (lista em "Não conferido").
 - Otimização do desenho por GPU: experimentar os caminhos da seção acima.
 - Outras plataformas: o port de referência já cobre Linux e Windows.
 
 Menores da revisão, adiados para depois da sessão jogada:
 
-- `.env` fora de UTF-8 termina em erro do Python, não numa linha `dwds: …`.
 - `regen --explore` só olha o código de saída da exploração: uma exploração
   que não chega ao fim não é avisada.
 - `smoke` não olha o código de saída do jogo, só o log e os quadros.
