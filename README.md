@@ -5,9 +5,8 @@ Port nativo do *Digimon World Data Squad* (PlayStation 2, NTSC-U,
 
 > **Estado.** O jogo compila, abre e é jogável no macOS a partir do código:
 > uma sessão com novo jogo, primeira área, batalha e save funcionou, com
-> imagem, som e controle. A 1080 linhas houve quedas de quadros com engasgos
-> no som nas cenas pesadas (menus de batalha e de save); por isso o padrão é
-> 720 linhas. Os detalhes e as medidas ficam em
+> imagem, som e controle. O padrão é 1080 linhas, que mantém 60 quadros por
+> segundo no Mac usado nas medidas. Os detalhes ficam em
 > [docs/STATUS.md](docs/STATUS.md).
 
 ## Para que serve
@@ -75,14 +74,20 @@ Conferido num Mac com Apple Silicon (o modelo do chip e as medições ficam em
   batalha e save funcionaram, com imagem, som e controle. Houve quedas de
   quadros com engasgos no som em animações de ataque, ao salvar e em lugares
   com muita animação.
+- Outra sessão, depois da otimização do desenho, também a 1080 linhas e em
+  21:9: seis minutos a 60 quadros por segundo, sem quedas, e aprovada por quem
+  jogou.
 - O custo por quadro, sem janela, no campo, nos menus de Load e de Save e
-  numa batalha, de 480 a 2160 linhas: a 720 linhas tudo o que foi medido cabe
-  na velocidade cheia.
+  numa batalha, de 480 a 2160 linhas. Depois da otimização do desenho, o
+  campo e o menu da batalha cabem na velocidade cheia a 1080 linhas; com
+  janela, o menu da batalha faz perto de 50 quadros por segundo a 1440 linhas
+  e 36 a 2160.
 
-Ainda **não conferido**: a janela do launcher e o volume do jogo (vistos e
-ouvidos por uma pessoa), a velocidade com janela nesses mesmos trechos, o
-jogo a 720 linhas visto por uma pessoa, teclado e controle físico um a um,
-tela cheia, 4:3 e 21:9, e Macs com Intel.
+- O launcher e o volume do jogo, testados por uma pessoa.
+
+Ainda **não conferido**: o jogo a 720, 1440 e 2160 linhas visto por uma
+pessoa, sessões longas, teclado e controle físico um a um, tela cheia, 4:3 e
+Macs com Intel.
 
 ## Como rodar
 
@@ -156,7 +161,7 @@ O `run` abre o launcher, uma janela onde você escolhe antes de jogar:
 
 "Jogar" (ou Enter) abre o jogo com essas escolhas e as guarda em
 `save_data/settings.json` para a próxima vez. "Sair", Esc ou fechar a janela
-não abre nada. Na primeira vez valem 720p, 16:9, janela e volume 100%.
+não abre nada. Na primeira vez valem 1080p, 16:9, janela e volume 100%.
 
 A imagem escolhida é conferida antes de o jogo abrir. Se o arquivo não for o
 disco suportado, o launcher volta com o motivo em vermelho e espera outra

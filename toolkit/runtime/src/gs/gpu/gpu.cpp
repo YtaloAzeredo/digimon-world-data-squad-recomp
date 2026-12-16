@@ -9,13 +9,17 @@
 
 #include <algorithm>
 #include <array>
+#include <condition_variable>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 
 extern const char kGsShader[];
@@ -29,16 +33,21 @@ namespace ps2::gs::gpu {
 
 namespace {
 
-enum Pipeline { kUpload, kCopyRead, kCopyWrite, kLoadClut, kDisplay, kRaster, kResolve, kSnapshot, kDecode, kPipelines };
-const char *const kEntryPoints[kPipelines] = {"upload", "copy_read", "copy_write", "load_clut", "display", "raster", "resolve", "snapshot", "decode"};
+enum Pipeline { kUpload, kCopyRead, kCopyWrite, kLoadClut, kDisplay, kRaster, kResolve, kSnapshot, kDecode, kSpread, kPipelines };
+const char *const kEntryPoints[kPipelines] = {"upload", "copy_read", "copy_write", "load_clut", "display", "raster", "resolve", "snapshot", "decode", "spread"};
 
 constexpr std::uint32_t kParamStride = 256;
 constexpr std::uint32_t kClutSlots = 2048;
 constexpr std::uint32_t kClutEntries = 512;
 constexpr std::uint32_t kPrimWords = 28;
 constexpr std::uint32_t kSetupWords = 25;
-constexpr std::uint32_t kDecodedWords = 4u << 20;
+constexpr std::uint32_t kDecodedWords = 16u << 20;
 constexpr std::uint32_t kDecodePrims = 64;
+constexpr std::uint32_t kPageWords = 2048;
+constexpr std::uint32_t kPagesParam = 16;
+constexpr std::uint32_t kOneSample = 0x40000000u;
+constexpr std::uint32_t kTextureUploaded = 1u << 16;
+constexpr std::uint32_t kTextureMixed = 1u << 17;
 
 Mode g_mode = Mode::off;
 std::uint64_t g_dispatches[kPipelines] = {}, g_submits = 0;
@@ -68,7 +77,7 @@ WGPUDevice g_device = nullptr;
 WGPUQueue g_queue = nullptr;
 WGPUBuffer g_vram = nullptr, g_tables = nullptr, g_params = nullptr, g_data = nullptr, g_clut = nullptr, g_scratch = nullptr, g_readback = nullptr, g_decoded = nullptr;
 std::uint32_t g_decoded_used = 0;
-bool g_rendered[512] = {};
+std::uint32_t g_rendered[3][16] = {};
 bool g_decode = true;
 std::uint64_t g_params_size = 0, g_data_size = 0;
 WGPUBindGroupLayout g_layout = nullptr;
@@ -80,6 +89,7 @@ struct Command {
     Pipeline pipeline;
     std::uint32_t x, y;
     std::uint32_t param;
+    WGPUComputePipeline program = nullptr;
 };
 
 struct CommandInfo {
@@ -122,13 +132,27 @@ std::uint32_t g_clut_slot = 0, g_clut_loads = 0, g_texflushes = 0;
 struct Image {
     bool active = false;
     std::uint32_t dbp = 0, dbw = 0, dpsm = 0, dsax = 0, dsay = 0, rrw = 0, total = 0, done = 0, bpp = 32, lead_bits = 0, id = 0;
+    std::uint32_t drawn[16] = {};
     std::vector<std::uint8_t> pending;
 } g_image;
 std::uint32_t g_image_ids = 0;
 
+constexpr std::uint32_t kLowPlane = 1, kAllPlanes = 7;
+
+std::uint32_t planes_of(std::uint32_t psm) {
+    switch (psm) {
+    case PSMCT24: case PSMZ24: return kLowPlane;
+    case PSMT4HL: return 2;
+    case PSMT4HH: return 4;
+    case PSMT8H: return 6;
+    default: return kAllPlanes;
+    }
+}
+
 struct Range {
     std::uint64_t lo = ~0ull, hi = 0;
-    bool overlaps(std::uint64_t a, std::uint64_t b) const { return lo < b && a < hi; }
+    std::uint32_t planes = kAllPlanes;
+    bool touches(const Range &o) const { return (planes & o.planes) && lo < o.hi && o.lo < hi; }
     void add(std::uint64_t a, std::uint64_t b) {
         lo = std::min(lo, a);
         hi = std::max(hi, b);
@@ -166,7 +190,7 @@ struct PreOp {
 
 bool uploads_overlap(const PreOp &a, const PreOp &b) {
     if (a.image && a.image == b.image) return false;
-    if (!a.range.overlaps(b.range.lo, b.range.hi)) return false;
+    if (!a.range.touches(b.range)) return false;
     if (a.rec[0] != b.rec[0] || a.rec[1] != b.rec[1] || a.rec[2] != b.rec[2]) return true;
     return a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
 }
@@ -208,6 +232,7 @@ Range region(std::uint32_t bp, std::uint32_t bw, std::uint32_t psm, int x0, int 
         return static_cast<std::uint64_t>(bp) * 256 + (static_cast<std::uint64_t>(std::max(x, 0)) / pw + static_cast<std::uint64_t>(std::max(y, 0)) / ph * per_row) * 8192;
     };
     Range r;
+    r.planes = planes_of(psm);
     r.add(std::min(page(x0, y0), static_cast<std::uint64_t>(bp) * 256), page(x1, y1) + 8192);
     return r;
 }
@@ -308,7 +333,7 @@ bool cache_insert(std::uint64_t key, const std::uint8_t *bytes, std::size_t n, s
             if (!evict_front()) return false;
         g_cache_head = 0;
     }
-    while (!g_cache_ring.empty() && g_cache_ring.front().offset < g_cache_head + words)
+    while (!g_cache_ring.empty() && g_cache_ring.front().offset >= g_cache_head && g_cache_ring.front().offset < g_cache_head + words)
         if (!evict_front()) return false;
     offset = g_cache_head;
     std::uint32_t *to = g_cache_copy.data() + offset;
@@ -446,18 +471,92 @@ Range pages(std::uint32_t bp, std::uint32_t bw, std::uint32_t psm, int x0, int y
         return static_cast<std::uint64_t>(bp) * 256 + (static_cast<std::uint64_t>(std::max(x, 0)) / pw + static_cast<std::uint64_t>(std::max(y, 0)) / ph * per_row) * 8192;
     };
     Range r;
+    r.planes = planes_of(psm);
     r.add(page(x0, y0), page(x1, y1) + 8192);
     return r;
 }
 
-void mark_rendered(const Range &r) {
-    for (std::uint64_t at = r.lo; at < r.hi; at += 8192) g_rendered[(at >> 13) & 511u] = true;
+std::uint32_t rendered_planes(std::uint32_t page) {
+    std::uint32_t planes = 0;
+    for (std::uint32_t i = 0; i < 3; ++i) planes |= ((g_rendered[i][page >> 5] >> (page & 31u)) & 1u) << i;
+    return planes;
+}
+
+void set_rendered(std::uint32_t page, std::uint32_t planes, bool on) {
+    const std::uint32_t bit = 1u << (page & 31u);
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        if (!((planes >> i) & 1u)) continue;
+        if (on) g_rendered[i][page >> 5] |= bit;
+        else g_rendered[i][page >> 5] &= ~bit;
+    }
+}
+
+template <typename Visit>
+void each_page(const Range &r, const Visit &visit) {
+    const std::uint64_t first = r.lo >> 13, last = std::min((r.hi - 1) >> 13, first + 511);
+    for (std::uint64_t page = first; page <= last; ++page) visit(static_cast<std::uint32_t>(page & 511u));
 }
 
 bool rendered(const Range &r) {
-    for (std::uint64_t at = r.lo; at < r.hi; at += 8192)
-        if (g_rendered[(at >> 13) & 511u]) return true;
-    return false;
+    bool any = false;
+    each_page(r, [&](std::uint32_t page) { any = any || (rendered_planes(page) & r.planes); });
+    return any;
+}
+
+std::vector<std::uint32_t> g_claimed;
+
+void claim_page(std::uint32_t page, std::uint32_t planes) {
+    const std::uint32_t missing = planes & ~rendered_planes(page);
+    if (missing) g_claimed.push_back(page | (missing << 16));
+    set_rendered(page, missing, true);
+    if (g_image.active && g_image.done) g_image.drawn[page >> 5] |= 1u << (page & 31u);
+}
+
+void claim_pages(const Range &r) {
+    each_page(r, [&](std::uint32_t page) { claim_page(page, r.planes); });
+}
+
+void settle_pages(const Range &r) {
+    each_page(r, [&](std::uint32_t page) {
+        const std::uint32_t found = rendered_planes(page) & r.planes;
+        if (found && found != r.planes) claim_page(page, r.planes);
+    });
+}
+
+void spread_claimed() {
+    if (g_scale > 1 && !g_claimed.empty()) {
+        const std::uint32_t words = static_cast<std::uint32_t>(g_claimed.size()) * kPageWords;
+        dispatch_linear(kSpread, words, push_params({arena_append(g_claimed.data(), g_claimed.size() * 4), words}));
+    }
+    g_claimed.clear();
+}
+
+std::uint32_t with_pages(std::uint32_t param) {
+    std::memcpy(g_param_records[param].data() + kPagesParam, g_rendered, sizeof g_rendered);
+    return param;
+}
+
+void note_texture_pages(std::uint32_t *w) {
+    if (g_scale == 1 || !(w[0] & 2u) || w[24] != ~0u) return;
+    const auto last = [](std::uint32_t mode, std::uint32_t region, std::uint32_t size) {
+        const int inside = (1 << size) - 1;
+        return mode < 2 ? inside : std::max(inside, static_cast<int>((region & 0x3FFu) | (region >> 16)));
+    };
+    const Range texture = pages(w[12], w[13], w[14], 0, 0, last((w[7] >> 24) & 3u, w[18], w[15] & 0xFFu), last((w[7] >> 26) & 3u, w[19], w[15] >> 8));
+    settle_pages(texture);
+    bool any = false, all = true;
+    each_page(texture, [&](std::uint32_t page) {
+        const bool found = rendered_planes(page) & texture.planes;
+        any = any || found;
+        all = all && found;
+    });
+    if (!any) w[0] |= kTextureUploaded;
+    else if (!all) w[0] |= kTextureMixed;
+}
+
+bool uploads_one_sample(const PreOp &op) {
+    return g_scale > 1 && op.x1 < 2048 && op.y1 < 2048 &&
+           !rendered(pages(op.rec[0], op.rec[1], op.rec[2], static_cast<int>(op.x0), static_cast<int>(op.y0), static_cast<int>(op.x1), static_cast<int>(op.y1)));
 }
 
 struct Decode {
@@ -499,13 +598,18 @@ void plan_decodes(std::uint32_t prims) {
     }
 }
 
+Range texture_range(const std::uint32_t *w) {
+    const int tw = std::max(1 << (w[15] & 0xFFu), static_cast<int>(w[18] >> 16) + 1), th = std::max(1 << (w[15] >> 8), static_cast<int>(w[19] >> 16) + 1);
+    return region(w[12], w[13], w[14], 0, 0, tw - 1, th - 1);
+}
+
 std::uint32_t snapshot_batch(std::uint32_t prims, std::uint32_t &lo, std::uint32_t &hi, std::uint32_t &stride, std::uint32_t &run) {
     Batch &b = g_batch;
     lo = hi = stride = run = 0;
     if (g_batch_reads.empty()) return 0;
     const Range fb = pages(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy);
     const Range z = pages(b.zbp, b.fbw, b.zpsm, b.minx, b.miny, b.maxx, b.maxy);
-    const auto written = [&](const Range &t) { return t.overlaps(fb.lo, fb.hi) || (b.zwrite && t.overlaps(z.lo, z.hi)); };
+    const auto written = [&](const Range &t) { return t.touches(fb) || (b.zwrite && t.touches(z)); };
     bool any = false;
     for (const Range &t : g_batch_reads) any = any || written(t);
     if (!any) return 0;
@@ -524,11 +628,11 @@ std::uint32_t snapshot_batch(std::uint32_t prims, std::uint32_t &lo, std::uint32
         int u0, v0, u1, v1;
         read_rect(rec, setup, u0, v0, u1, v1);
         const Range t = region(setup[12], setup[13], setup[14], u0, v0, u1, v1);
-        if (b.zwrite && t.overlaps(z.lo, z.hi)) {
+        if (b.zwrite && t.touches(z)) {
             shared.add(std::max(t.lo, z.lo), std::min(t.hi, z.hi));
             rect = false;
         }
-        if (!t.overlaps(fb.lo, fb.hi)) continue;
+        if (!t.touches(fb)) continue;
         shared.add(std::max(t.lo, fb.lo), std::min(t.hi, fb.hi));
         std::uint32_t tpw, tph;
         page_size(setup[14], tpw, tph);
@@ -567,6 +671,118 @@ std::uint32_t snapshot_batch(std::uint32_t prims, std::uint32_t &lo, std::uint32
     return words;
 }
 
+const char *const kProgramConstants[] = {"KNOWN_FLAGS", "FLAGS", "KNOWN_MODES", "MODES", "KNOWN_FPSM", "FPSM", "KNOWN_ZPSM", "ZPSM", "KNOWN_TPSM",
+                                         "TPSM", "KNOWN_CPSM", "CPSM", "KNOWN_KIND", "KIND", "KNOWN_DECODED", "DECODED"};
+constexpr std::size_t kProgramWords = std::size(kProgramConstants);
+constexpr std::size_t kMaxPrograms = 512;
+using ProgramKey = std::array<std::uint32_t, kProgramWords>;
+
+struct Programs {
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::deque<ProgramKey> wanted;
+    std::map<ProgramKey, WGPUComputePipeline> built;
+    bool working = false;
+};
+Programs &g_programs = *new Programs;
+WGPUShaderModule g_module = nullptr;
+bool g_use_programs = true;
+
+WGPUComputePipeline build_pipeline(Pipeline kind, const ProgramKey *key) {
+    WGPUComputePipelineDescriptor cd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cd.layout = g_pipeline_layout;
+    cd.compute.module = g_module;
+    cd.compute.entryPoint = view(kEntryPoints[kind]);
+    WGPUConstantEntry constants[1 + kProgramWords];
+    for (std::size_t i = 0; i < std::size(constants); ++i) {
+        constants[i] = WGPU_CONSTANT_ENTRY_INIT;
+        constants[i].key = view(i ? kProgramConstants[i - 1] : "SCALE");
+        constants[i].value = static_cast<double>(i ? (key ? (*key)[i - 1] : 0u) : g_scale);
+    }
+    cd.compute.constantCount = key ? std::size(constants) : 1;
+    cd.compute.constants = constants;
+    return wgpuDeviceCreateComputePipeline(g_device, &cd);
+}
+
+struct Agreement {
+    std::uint32_t ones = 0, zeros = 0;
+
+    void add(std::uint32_t value, std::uint32_t care = ~0u) {
+        ones |= value & care;
+        zeros |= ~value & care;
+    }
+    std::uint32_t known() const { return ~(ones & zeros); }
+    std::uint32_t value() const { return ones & known(); }
+    bool whole() const { return known() == ~0u; }
+};
+
+ProgramKey program_key(std::uint32_t prims) {
+    const Batch &b = g_batch;
+    Agreement flags, modes, tpsm, cpsm, kind, decoded;
+    for (std::size_t i = 0; i < b.setups.size(); i += kSetupWords) {
+        const std::uint32_t *w = b.setups.data() + i;
+        const bool textured = w[0] & 2u;
+        std::uint32_t care = 2u | 4u | 8u | 64u | 128u | 512u | 2048u | 4096u, choices = 3u << 28;
+        if (textured) {
+            care |= 16u | 8192u | 16384u | 32768u | kTextureUploaded | kTextureMixed;
+            choices |= (3u << 20) | (15u << 24);
+            tpsm.add(w[14]);
+            if (w[14] == PSMT8 || w[14] == PSMT4 || w[14] == PSMT8H || w[14] == PSMT4HL || w[14] == PSMT4HH) cpsm.add(w[16]);
+            decoded.add(w[24] != ~0u ? 1u : 0u);
+        }
+        if (w[0] & 8u) care |= 1024u, choices |= 255u << 12;
+        if (w[0] & 64u) choices |= 7u | (3u << 4);
+        if (w[0] & 128u) care |= 256u;
+        if (w[0] & 512u) care |= 32u, choices |= 3u << 8;
+        flags.add(w[0], care);
+        modes.add(w[7], choices);
+    }
+    for (std::uint32_t i = 0; i < prims; ++i) kind.add(b.prims[i * kPrimWords + 1]);
+    const auto whole = [](const Agreement &a) { return std::pair{a.whole() ? 1u : 0u, a.whole() ? a.value() : 0u}; };
+    const auto [tpsm_known, tpsm_value] = whole(tpsm);
+    const auto [cpsm_known, cpsm_value] = whole(cpsm);
+    const auto [kind_known, kind_value] = whole(kind);
+    const auto [decoded_known, decoded_value] = whole(decoded);
+    return {flags.known(), flags.value(), modes.known(), modes.value(), 1u, b.fpsm, 1u, b.zpsm, tpsm_known,
+            tpsm_value, cpsm_known, cpsm_value, kind_known, kind_value, decoded_known, decoded_value};
+}
+
+#ifdef __EMSCRIPTEN__
+WGPUComputePipeline batch_program(std::uint32_t) { return nullptr; }
+#else
+void build_wanted_programs() {
+    Programs &p = g_programs;
+    std::unique_lock lock(p.mutex);
+    for (;;) {
+        p.wake.wait(lock, [&] { return !p.wanted.empty(); });
+        const ProgramKey key = p.wanted.front();
+        p.wanted.pop_front();
+        lock.unlock();
+        WGPUComputePipeline built = build_pipeline(kRaster, &key);
+        lock.lock();
+        p.built[key] = built;
+    }
+}
+
+WGPUComputePipeline batch_program(std::uint32_t prims) {
+    if (!g_use_programs) return nullptr;
+    const ProgramKey key = program_key(prims);
+    Programs &p = g_programs;
+    std::lock_guard lock(p.mutex);
+    if (const auto it = p.built.find(key); it != p.built.end()) return it->second;
+    if (p.built.size() >= kMaxPrograms) return nullptr;
+    if (!g_surface) return p.built[key] = build_pipeline(kRaster, &key);
+    if (!p.working) {
+        std::thread(build_wanted_programs).detach();
+        p.working = true;
+    }
+    p.built[key] = nullptr;
+    p.wanted.push_back(key);
+    p.wake.notify_one();
+    return nullptr;
+}
+#endif
+
 void note_raster(std::uint32_t prims, std::uint32_t tiles, std::uint32_t entries, std::uint32_t snapshot) {
     if (!g_profile_out) return;
     const Batch &b = g_batch;
@@ -598,9 +814,15 @@ void flush_batch() {
     }
     g_span_start[prims] = static_cast<std::uint32_t>(g_spans.size());
     plan_decodes(prims);
+    bool ztested = false;
+    for (std::size_t i = 0; i < b.setups.size(); i += kSetupWords) ztested = ztested || ((b.setups[i] & 512u) && ((b.setups[i + 7] >> 8) & 3u) >= 2);
+    claim_pages(pages(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy));
+    if (b.zwrite || ztested) claim_pages(pages(b.zbp, b.fbw, b.zpsm, b.minx, b.miny, b.maxx, b.maxy));
+    for (std::size_t i = 0; i < b.setups.size(); i += kSetupWords) note_texture_pages(b.setups.data() + i);
     const std::uint32_t prim_offset = arena_append(b.prims.data(), b.prims.size() * 4);
     const std::uint32_t setup_offset = arena_append(b.setups.data(), b.setups.size() * 4);
     for (const Decode &d : g_decodes) dispatch_linear(kDecode, d.words, push_params({setup_offset + d.setup * kSetupWords, d.offset, d.words}));
+    spread_claimed();
     std::uint32_t total = 0;
     for (std::uint32_t t : g_touched) total += g_tile_count[t];
     const std::uint32_t tiles = static_cast<std::uint32_t>(g_touched.size());
@@ -631,11 +853,9 @@ void flush_batch() {
     for (std::uint32_t t : g_touched) g_tile_count[t] = 0;
     std::uint32_t snapshot_lo, snapshot_hi, snapshot_stride, snapshot_run;
     const std::uint32_t snapshot = snapshot_batch(prims, snapshot_lo, snapshot_hi, snapshot_stride, snapshot_run);
-    const std::uint32_t param = push_params({tile_offset, prim_offset, setup_offset, tiles, list_offset, snapshot_lo, snapshot_hi, snapshot_stride, snapshot_run});
+    const std::uint32_t param = with_pages(push_params({tile_offset, prim_offset, setup_offset, tiles, list_offset, snapshot_lo, snapshot_hi, snapshot_stride, snapshot_run}));
     note_raster(prims, tiles, total, snapshot);
-    g_commands.push_back({kRaster, std::min(tiles, 1024u), (tiles + 1023) / 1024, param});
-    mark_rendered(pages(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy));
-    if (b.zwrite) mark_rendered(pages(b.zbp, b.fbw, b.zpsm, b.minx, b.miny, b.maxx, b.maxy));
+    g_commands.push_back({kRaster, std::min(tiles, 1024u), (tiles + 1023) / 1024, param, batch_program(prims)});
     b.prims.clear();
     b.setups.clear();
     b.boxes.clear();
@@ -660,11 +880,11 @@ bool batch_conflict(const Range &r, bool clut) {
     Batch &b = g_batch;
     if (b.prims.empty()) return false;
     batch_ranges();
-    if (b.fb_range.overlaps(r.lo, r.hi)) return true;
-    if (b.zte && b.z_range.overlaps(r.lo, r.hi)) return true;
+    if (b.fb_range.touches(r)) return true;
+    if (b.zte && b.z_range.touches(r)) return true;
     if (!clut)
         for (const Range &t : g_batch_reads)
-            if (t.overlaps(r.lo, r.hi)) return true;
+            if (t.touches(r)) return true;
     return false;
 }
 
@@ -687,6 +907,7 @@ void emit_pre() {
         for (std::size_t k = i; k < j; ++k) {
             std::memcpy(records + (k - i) * 12, g_pre[k].rec, sizeof g_pre[k].rec);
             if (!clut) {
+                if (uploads_one_sample(g_pre[k])) records[(k - i) * 12 + 10] |= kOneSample;
                 records[(k - i) * 12 + 11] = total;
                 total += g_pre[k].rec[7];
             }
@@ -759,13 +980,15 @@ void finish_image_if_done() {
     im.active = false;
     im.pending.clear();
     const std::uint32_t psm = im.dpsm;
-    if (psm != PSMCT32 && psm != PSMCT16 && psm != PSMCT16S && psm != PSMT8 && psm != PSMT4 && psm != PSMZ32 && psm != PSMZ16 && psm != PSMZ16S) return;
+    if (im.dbp % 32) return;
     std::uint32_t pw, ph;
     page_size(psm, pw, ph);
     const std::uint32_t per_row = std::max<std::uint32_t>(1, im.dbw * 64 / pw), rows = im.rrw ? im.total / im.rrw : 0;
-    for (std::uint32_t py = (im.dsay + ph - 1) / ph; py < (im.dsay + rows) / ph; ++py)
-        for (std::uint32_t px = (im.dsax + pw - 1) / pw; px < (im.dsax + im.rrw) / pw; ++px)
-            g_rendered[((im.dbp * 256 + (px + py * per_row) * 8192) >> 13) & 511u] = false;
+    for (std::uint32_t py = (im.dsay + ph - 1) / ph; py < std::min(im.dsay + rows, 2048u) / ph; ++py)
+        for (std::uint32_t px = (im.dsax + pw - 1) / pw; px < std::min(im.dsax + im.rrw, 2048u) / pw; ++px) {
+            const std::uint32_t page = (im.dbp / 32 + px + py * per_row) & 511u;
+            if (!((im.drawn[page >> 5] >> (page & 31u)) & 1u)) set_rendered(page, planes_of(psm), false);
+        }
 }
 
 void flush_image() {
@@ -844,6 +1067,8 @@ void ensure_capacity() {
     if (changed || !g_group) rebuild_group();
 }
 
+WGPUComputePipeline pipeline_of(const Command &c) { return c.program ? c.program : g_pipelines[c.pipeline]; }
+
 void profile_submit() {
     constexpr std::uint32_t kMax = 2048;
     if (!g_profile_queries) {
@@ -868,7 +1093,7 @@ void profile_submit() {
         WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
         if (i < n) cd.timestampWrites = &writes;
         WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
-        wgpuComputePassEncoderSetPipeline(pass, g_pipelines[c.pipeline]);
+        wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
         const std::uint32_t offset = c.param * kParamStride;
         wgpuComputePassEncoderSetBindGroup(pass, 0, g_group, 1, &offset);
         wgpuComputePassEncoderDispatchWorkgroups(pass, c.x, c.y, 1);
@@ -944,14 +1169,14 @@ void submit(WGPUTextureView present_view = nullptr) {
     WGPUComputePassDescriptor cd = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
     if (measure) cd.timestampWrites = &writes;
     WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
-    Pipeline current = kPipelines;
+    WGPUComputePipeline current = nullptr;
     ++g_submits;
     ++g_total_passes;
     for (const Command &c : g_commands) {
         ++g_dispatches[c.pipeline];
-        if (c.pipeline != current) {
-            wgpuComputePassEncoderSetPipeline(pass, g_pipelines[c.pipeline]);
-            current = c.pipeline;
+        if (pipeline_of(c) != current) {
+            current = pipeline_of(c);
+            wgpuComputePassEncoderSetPipeline(pass, current);
         }
         const std::uint32_t offset = c.param * kParamStride;
         wgpuComputePassEncoderSetBindGroup(pass, 0, g_group, 1, &offset);
@@ -1313,21 +1538,12 @@ bool init(Mode m) {
     source.code = view(kGsShader);
     WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     md.nextInChain = &source.chain;
-    WGPUShaderModule module = wgpuDeviceCreateShaderModule(g_device, &md);
+    g_module = wgpuDeviceCreateShaderModule(g_device, &md);
     for (int i = 0; i < kPipelines; ++i) {
-        WGPUComputePipelineDescriptor cd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
-        cd.layout = g_pipeline_layout;
-        cd.compute.module = module;
-        cd.compute.entryPoint = view(kEntryPoints[i]);
-        WGPUConstantEntry constant = WGPU_CONSTANT_ENTRY_INIT;
-        constant.key = view("SCALE");
-        constant.value = static_cast<double>(g_scale);
-        cd.compute.constantCount = 1;
-        cd.compute.constants = &constant;
-        g_pipelines[i] = wgpuDeviceCreateComputePipeline(g_device, &cd);
+        g_pipelines[i] = build_pipeline(static_cast<Pipeline>(i), nullptr);
         if (!g_pipelines[i]) return false;
     }
-    wgpuShaderModuleRelease(module);
+    if (const char *programs = std::getenv("PS2_GPU_PROGRAMS")) g_use_programs = std::atoi(programs) != 0;
     ensure_capacity();
     g_mode = m;
     return true;
@@ -1349,9 +1565,7 @@ void draw(const State &st, const Vertex *v, int count) {
         cache.key = static_cast<std::uint64_t>(w[1]) | (static_cast<std::uint64_t>(w[2]) << 14) | (static_cast<std::uint64_t>(w[3]) << 20) |
                     (static_cast<std::uint64_t>(w[5]) << 26) | (static_cast<std::uint64_t>(w[6]) << 40);
         if (cache.flags & 2u) {
-            const std::uint32_t tw = w[15] & 0xFFu, th = w[15] >> 8;
-            const int tex_w = std::max(1 << tw, static_cast<int>(w[18] >> 16) + 1), tex_h = std::max(1 << th, static_cast<int>(w[19] >> 16) + 1);
-            cache.tex = region(w[12], w[13], w[14], 0, 0, tex_w - 1, tex_h - 1);
+            cache.tex = texture_range(w);
         }
     }
     const std::uint32_t *setup = cache.setup;
@@ -1457,7 +1671,7 @@ void draw(const State &st, const Vertex *v, int count) {
     if (flags & 2u) {
         if (!b.prims.empty()) {
             batch_ranges();
-            const auto written = [&](const Range &t) { return t.overlaps(b.fb_range.lo, b.fb_range.hi) || (b.zwrite && t.overlaps(b.z_range.lo, b.z_range.hi)); };
+            const auto written = [&](const Range &t) { return t.touches(b.fb_range) || (b.zwrite && t.touches(b.z_range)); };
             int rect[4];
             if (written(tex)) {
                 if (!texel_rect(setup, v, count, prim, fst, rect)) {
@@ -1466,8 +1680,8 @@ void draw(const State &st, const Vertex *v, int count) {
                     const Range used = region(setup[12], setup[13], setup[14], rect[0], rect[1], rect[2], rect[3]);
                     const bool small = rect[2] - rect[0] < 64 && rect[3] - rect[1] < 64;
                     const bool cached = b.texflushes == g_texflushes && small && shares_frame(setup, b);
-                    const bool frame = !cached && (shares_frame(setup, b) ? drawn_under(b, rect) : used.overlaps(b.fb_range.lo, b.fb_range.hi));
-                    if (frame || (b.zwrite && used.overlaps(b.z_range.lo, b.z_range.hi))) emit_all();
+                    const bool frame = !cached && (shares_frame(setup, b) ? drawn_under(b, rect) : used.touches(b.fb_range));
+                    if (frame || (b.zwrite && used.touches(b.z_range))) emit_all();
                 }
             }
         }
@@ -1495,9 +1709,9 @@ void draw(const State &st, const Vertex *v, int count) {
         b.setups.insert(b.setups.end(), setup, setup + kSetupWords);
     }
     if (flags & 2u) {
-        if (g_batch_reads.empty() || g_batch_reads.back().lo != tex.lo || g_batch_reads.back().hi != tex.hi) {
+        if (g_batch_reads.empty() || g_batch_reads.back().lo != tex.lo || g_batch_reads.back().hi != tex.hi || g_batch_reads.back().planes != tex.planes) {
             bool known = false;
-            for (const Range &t : g_batch_reads) known = known || (t.lo <= tex.lo && tex.hi <= t.hi);
+            for (const Range &t : g_batch_reads) known = known || (t.lo <= tex.lo && tex.hi <= t.hi && !(tex.planes & ~t.planes));
             if (!known) g_batch_reads.push_back(tex);
         }
     }
@@ -1550,15 +1764,20 @@ void local_copy(const State &s) {
     const std::uint64_t buf = s.bitbltbuf, pos = s.trxpos, reg = s.trxreg;
     const std::uint32_t w = static_cast<std::uint32_t>(reg) & 0xFFFu, h = static_cast<std::uint32_t>(reg >> 32) & 0xFFFu;
     if (!w || !h) return;
-    mark_rendered(pages(static_cast<std::uint32_t>(buf >> 32) & 0x3FFFu, static_cast<std::uint32_t>(buf >> 48) & 0x3Fu, static_cast<std::uint32_t>(buf >> 56) & 0x3Fu,
-                        static_cast<int>(pos >> 32) & 0x7FF, static_cast<int>(pos >> 48) & 0x7FF, (static_cast<int>(pos >> 32) & 0x7FF) + static_cast<int>(w) - 1,
-                        (static_cast<int>(pos >> 48) & 0x7FF) + static_cast<int>(h) - 1));
+    const auto touched = [&](std::uint32_t from, int x, int y) {
+        const std::uint32_t psm = (from >> 24) & 0x3Fu;
+        const int right = x + static_cast<int>(w) - 1, bottom = y + static_cast<int>(h) - 1;
+        return right > 2047 || bottom > 2047 ? Range{0, kMemorySize, planes_of(psm)} : pages(from & 0x3FFFu, (from >> 16) & 0x3Fu, psm, x, y, right, bottom);
+    };
+    settle_pages(touched(static_cast<std::uint32_t>(buf), static_cast<int>(pos) & 0x7FF, static_cast<int>(pos >> 16) & 0x7FF));
+    claim_pages(touched(static_cast<std::uint32_t>(buf >> 32), static_cast<int>(pos >> 32) & 0x7FF, static_cast<int>(pos >> 48) & 0x7FF));
+    spread_claimed();
     const std::uint32_t read = push_params({static_cast<std::uint32_t>(buf) & 0x3FFFu, static_cast<std::uint32_t>(buf >> 16) & 0x3Fu, static_cast<std::uint32_t>(buf >> 24) & 0x3Fu,
                                             static_cast<std::uint32_t>(pos) & 0x7FFu, static_cast<std::uint32_t>(pos >> 16) & 0x7FFu, w, h});
     const std::uint32_t write = push_params({static_cast<std::uint32_t>(buf >> 32) & 0x3FFFu, static_cast<std::uint32_t>(buf >> 48) & 0x3Fu, static_cast<std::uint32_t>(buf >> 56) & 0x3Fu,
                                              static_cast<std::uint32_t>(pos >> 32) & 0x7FFu, static_cast<std::uint32_t>(pos >> 48) & 0x7FFu, w, h,
                                              static_cast<std::uint32_t>(pos >> 59) & 3u});
-    dispatch_linear(kCopyRead, w * h * g_scale * g_scale, read);
+    dispatch_linear(kCopyRead, w * h * g_scale * g_scale, with_pages(read));
     dispatch_linear(kCopyWrite, w * h * g_scale * g_scale, write);
 }
 
@@ -1675,6 +1894,9 @@ void download(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes) {
 
 void read_state(std::vector<std::uint32_t> &vram, std::uint32_t &scale, std::vector<std::uint32_t> &clut) {
     flush_all();
+    for (std::uint32_t page = 0; page < 512; ++page)
+        if (const std::uint32_t missing = kAllPlanes & ~rendered_planes(page)) g_claimed.push_back(page | (missing << 16));
+    spread_claimed();
     submit();
     scale = g_scale;
     vram.resize(static_cast<std::size_t>(kMemorySize / 4) * g_scale * g_scale);
@@ -1687,7 +1909,7 @@ void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, co
     wait_idle();
     const std::size_t words = kMemorySize / 4;
     const std::uint32_t from = scale * scale, to = g_scale * g_scale;
-    std::fill(std::begin(g_rendered), std::end(g_rendered), from == to && to > 1);
+    std::fill(&g_rendered[0][0], &g_rendered[0][0] + 3 * 16, from == to && to > 1 ? ~0u : 0u);
     if (from == to && vram.size() == words * to) {
         wgpuQueueWriteBuffer(g_queue, g_vram, 0, vram.data(), vram.size() * 4);
     } else {
@@ -1700,11 +1922,23 @@ void write_state(const std::vector<std::uint32_t> &vram, std::uint32_t scale, co
     wait_idle();
 }
 
+void use_programs(bool on) {
+    flush();
+    g_use_programs = on;
+}
+
+std::size_t program_count() {
+    std::lock_guard lock(g_programs.mutex);
+    return g_programs.built.size();
+}
+
+std::uint64_t raster_count() { return g_dispatches[kRaster]; }
+
 void stats() {
     if (g_mode == Mode::off) return;
     std::fprintf(stderr, "[gpu] %llu submits, dispatches:", static_cast<unsigned long long>(g_submits));
     for (int i = 0; i < kPipelines; ++i) std::fprintf(stderr, " %s %llu", kEntryPoints[i], static_cast<unsigned long long>(g_dispatches[i]));
-    std::fprintf(stderr, "\n");
+    std::fprintf(stderr, ", %zu raster programs\n", program_count());
 }
 
 void configure_surface() {
@@ -1836,14 +2070,23 @@ void resize_surface(std::uint32_t width, std::uint32_t height) {
 
 bool has_surface() { return g_surface != nullptr; }
 
+void queue_display(const DisplaySource &src, std::uint32_t to) {
+    if (src.psm != PSMCT32) {
+        settle_pages(pages(src.fbp, src.fbw, src.psm, static_cast<int>(src.dbx), static_cast<int>(src.dby), static_cast<int>(src.dbx + src.width) - 1,
+                           static_cast<int>(src.dby + src.height) - 1));
+        spread_claimed();
+    }
+    const std::uint32_t param = with_pages(push_params({src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, to}));
+    g_commands.push_back({kDisplay, (src.width * g_scale + 7) / 8, (src.height * g_scale + 7) / 8, param});
+}
+
 bool present(const DisplaySource &src) {
     if (!g_surface) return false;
     flush_all();
     const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
     static const bool weave_off = std::getenv("PS2_NO_DEINTERLACE") != nullptr;
     const bool blend = src.halved && g_have_previous && g_last_width == src.width && g_last_height == src.height && !weave_off;
-    const std::uint32_t param = push_params({src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u, current});
-    g_commands.push_back({kDisplay, (src.width * g_scale + 7) / 8, (src.height * g_scale + 7) / 8, param});
+    queue_display(src, current);
     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
     const float aspect = ps2::display_aspect();
     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
@@ -1921,8 +2164,7 @@ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, s
             slot->buffer = make_buffer(bytes, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
         }
         flush_all();
-        const std::uint32_t param = push_params({src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u});
-        g_commands.push_back({kDisplay, (src.width * g_scale + 7) / 8, (src.height * g_scale + 7) / 8, param});
+        queue_display(src, 0);
         submit();
         WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g_device, nullptr);
         wgpuCommandEncoderCopyBufferToBuffer(enc, g_scratch, 0, slot->buffer, 0, bytes);
@@ -1949,8 +2191,7 @@ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, s
 
 bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
     flush_all();
-    const std::uint32_t param = push_params({src.fbp, src.fbw, src.psm, src.dbx, src.dby, src.width, src.height, src.halved ? 1u : 0u});
-    g_commands.push_back({kDisplay, (src.width * g_scale + 7) / 8, (src.height * g_scale + 7) / 8, param});
+    queue_display(src, 0);
     submit();
     width = src.width * g_scale;
     height = src.height * g_scale;

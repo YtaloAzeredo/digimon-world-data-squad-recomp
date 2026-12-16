@@ -37,6 +37,15 @@ nada é alterado nele, e este projeto não depende de ele continuar no ar.
    100; ausente ou inválida vale 100) e aplica o ganho nas amostras entregues
    ao host para tocar. O teste é `tests/spu2_volume_test.cpp` (novo),
    registrado no `CMakeLists.txt`.
+6. **Desenho por GPU mais rápido em alta resolução.** Em
+   `runtime/src/gs/gpu/gpu.cpp`, `gpu.hpp` e `gs.wgsl`: textura enviada pelo
+   jogo é gravada uma vez só, e não uma por amostra; o programa de desenho é
+   especializado para cada tipo de lote (`PS2_GPU_PROGRAMS=0` desliga); e
+   dois erros herdados foram corrigidos (o cache de texturas se esvaziava
+   sozinho, e textura desalinhada ignorava a última página). Os testes são
+   `tests/gpu_pages_test.cpp`, `tests/gpu_programs_test.cpp` e
+   `tests/gpu_sequences_test.cpp` (novos), registrados no `CMakeLists.txt` e
+   pulados quando a máquina não tem placa de vídeo.
 
 A causa de cada mudança nossa está em `docs/STATUS.md`, na raiz do projeto.
 

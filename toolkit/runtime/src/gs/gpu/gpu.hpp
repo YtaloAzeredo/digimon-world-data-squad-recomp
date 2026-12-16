@@ -2,6 +2,7 @@
 
 #include "../gs.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -45,6 +46,9 @@ void resize_surface(std::uint32_t width, std::uint32_t height);
 bool has_surface();
 bool present(const DisplaySource &src);
 double busy_ms();
+void use_programs(bool on);
+std::size_t program_count();
+std::uint64_t raster_count();
 void stats();
 
 }

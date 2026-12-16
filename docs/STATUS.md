@@ -10,14 +10,18 @@ do boot aos diálogos da introdução do New Game. Com janela, abre pela GPU
 O dono jogou uma sessão (novo jogo, primeira área, batalha e save) e disse
 que tudo funcionou: imagem, som, controle e save. Houve quedas de quadros com
 engasgos no som em animações de ataque na batalha, ao salvar e em lugares com
-muita animação. A causa principal é o custo da resolução de 1080 linhas na
-placa de vídeo; por isso o padrão do `run` passou para 720 linhas. A
-investigação está em "Sessão jogada" e as medidas em "Desempenho", abaixo.
+muita animação. A causa principal era o custo da resolução de 1080 linhas na
+placa de vídeo, e o padrão do `run` desceu para 720 linhas. Com o desenho
+otimizado, o dono jogou de novo a 1080 linhas, sem quedas, e o padrão voltou
+para 1080. A investigação está em "Sessão jogada", a sessão nova em "Segunda
+sessão jogada" e as medidas em "Desempenho", abaixo.
 
 O `./dwds run` abre um launcher: uma janela nativa do macOS onde se escolhe a
 imagem do jogo, a resolução (até 4K), a proporção, a tela cheia e o volume. A
-lógica e o layout foram conferidos sem abrir janela; a janela de verdade e o
-som ainda não foram vistos por uma pessoa (ver "Launcher", abaixo).
+lógica e o layout foram conferidos sem abrir janela, e o dono testou e aprovou
+o launcher em 2026-12-16 (ver "Launcher", abaixo).
+
+O foco do projeto é só macOS, por decisão do dono em 2026-12-16.
 
 O projeto é independente: o toolkit e as regras do jogo estão copiados neste
 repositório, sem submódulos (ver "Projeto independente", abaixo). As cópias
@@ -43,7 +47,7 @@ Num Mac com chip Apple M4.
 | Build | `./dwds build` | sem avisos; executável arm64 ligado a SDL2 e Metal |
 | Boot sem janela | `./dwds smoke` | 3600 quadros, 12 imagens distintas, sem código faltando, sem chamada de sistema desconhecida e sem módulo do IOP faltando |
 | Janela | `./dwds run --no-launcher --res 1080 -- --frames 900` | abre e fecha sozinha, desenha por WebGPU sobre Metal, 59,9 a 60,0 quadros por segundo em 16:9 a 1080 linhas; o memory card é montado vazio (o arquivo `save_data/dwds.ps2` só nasce quando o jogo grava no cartão) |
-| Testes do toolkit | `./dwds test` | 8 de 8 no `ctest`, em arm64 |
+| Testes do toolkit | `./dwds test` | 11 de 11 no `ctest`, em arm64 |
 | Launcher sem janela | `./dwds test` | compila sem avisos; no autoteste, as escolhas enviadas voltam iguais nas 15 combinações de resolução e proporção, com imagem de nome com espaços, aspas e acentos |
 | Jogo pelo fluxo novo | `./dwds run --no-launcher --volume 0 --no-fullscreen -- --frames 600` | abre e fecha sozinho com código 0, a 60,1 quadros por segundo, com o áudio ativo; nada é gravado nas preferências |
 | Testes do Python | `./dwds test` | todos passam, inclusive o do disco real |
@@ -57,16 +61,17 @@ com a captura do port de referência.
 
 ## Não conferido
 
-- A janela do launcher vista por uma pessoa: abrir na frente das outras,
-  Enter, Esc, "Procurar…" e o seletor de arquivos.
-- O volume ouvido por uma pessoa: 0% mudo, 50% mais baixo, 100% como antes.
-- As resoluções de 1440 e 2160 linhas com janela.
+- As resoluções de 1440 e 2160 linhas jogadas por uma pessoa: com janela só
+  foi medida a velocidade.
 - Teclado e controle físico, um a um: a sessão jogada usou um deles e não
   foi dito qual.
-- A velocidade com janela na primeira área, em batalha e no save: as medidas
-  de "Desempenho" foram feitas sem janela, e as da sessão jogada se perderam.
-- O jogo a 720 linhas visto por uma pessoa (a sessão jogada foi a 1080).
-- Tela cheia, 4:3 e 21:9.
+- A velocidade com janela trecho a trecho: só o menu de comandos da batalha
+  foi medido em separado. A segunda sessão jogada não teve quedas nos lugares
+  que antes engasgavam, mas o log não separa as cenas.
+- Uma sessão longa a 1080 linhas, com a máquina quente: a segunda sessão durou
+  seis minutos.
+- O jogo a 720 linhas visto por uma pessoa (as sessões jogadas foram a 1080).
+- Tela cheia e 4:3.
 - O projeto numa pasta com espaços no caminho (a imagem com espaços no
   nome foi conferida).
 - Macs com Intel.
@@ -108,14 +113,29 @@ Jogada pelo dono, em 16:9 a 1080 linhas, com o roteiro: novo jogo, primeira
   única de 8 MB, feita 50 quadros depois da última escrita do jogo. O engasgo
   no save vem do menu de Save, que desenha o cenário 3D com painéis
   translúcidos por cima.
-- **O que foi feito.** O padrão do `run` passou de 1080 para 720 linhas, como
-  previa o design ("se não der em 1080, o padrão desce para a maior resolução
-  que atingir").
-- **O que não foi feito.** Tornar 1080 linhas ou mais viáveis neste hardware
-  exige otimizar o desenho por GPU do toolkit (os passos `raster` e
-  `upload`), que é mexer num subsistema do runtime. O dono pediu para começar
-  essa frente em 2026-12-16; o que já se sabe está em "Otimização do desenho
-  por GPU", abaixo.
+- **O que foi feito na hora.** O padrão do `run` passou de 1080 para 720
+  linhas, como previa o design ("se não der em 1080, o padrão desce para a
+  maior resolução que atingir").
+- **O que foi feito depois.** O desenho por GPU do toolkit foi otimizado, a
+  pedido do dono (ver "Otimização do desenho por GPU", abaixo), e o padrão
+  voltou para 1080 linhas.
+
+## Segunda sessão jogada
+
+Jogada pelo dono em 2026-12-16, com o desenho otimizado e os programas de VU1
+da primeira sessão traduzidos, a 1080 linhas e em 21:9, com janela.
+
+- **Resultado**, segundo o dono: 1080 foi muito bem. Ele passou pelos mesmos
+  lugares que engasgavam na primeira sessão, e desta vez rodaram normalmente.
+- **O que o log mostra.** 21743 quadros, seis minutos. Nas 71 linhas
+  `[speed]`, uma a cada cinco segundos, a média é 60,0 quadros por segundo e a
+  menor é 58,6. O memory card foi gravado no fim da sessão, sem queda.
+- **O que mudou.** O padrão do `run` voltou de 720 para 1080 linhas. Quem já
+  tem escolhas guardadas em `save_data/settings.json` continua com elas.
+- **O que sobrou.** A sessão encontrou mais 1 programa de VU1 que o build não
+  tinha. Ele roda no interpretador até o próximo `./dwds regen && ./dwds build`.
+  Apareceu em um só intervalo de cinco segundos do log, a 30 chamadas por
+  segundo, e esse intervalo ficou em 60,2 quadros por segundo.
 
 ## Projeto independente
 
@@ -231,8 +251,8 @@ Como foi conferido, sem abrir a janela do launcher:
   e com o aviso em vermelho de disco recusado, no modo escuro do sistema.
 - Os 12 quadros do `smoke` continuam idênticos, byte a byte, aos de antes.
 
-O que essa conferência não cobre está em "Não conferido": a janela de
-verdade na tela e o som.
+A janela de verdade na tela e o som, que essa conferência não cobre, foram
+testados e aprovados pelo dono em 2026-12-16.
 
 ## Regra de parada: contagem
 
@@ -260,24 +280,42 @@ melhor, mas isso não foi medido.
 
 | Trecho | 480 | 720 | 1080 | 1440 | 2160 (4K) |
 |---|---|---|---|---|---|
-| Campo de Walter Island, parado | 2,6 | 6,7 | 14,4 | 23,8 | 36,9 |
-| Menu de Load | 4,2 | 10,6 | 22,1 | | |
-| Menu de Save | 4,9 | 11,9 | 24,8 | | |
-| Batalha: menu de comandos | 7,7 | 13,8 | 24,6 | 37,5 | 55,8 |
-| Batalha: ataque "Pepper Breath" | 2,4 | 6,8 | 14,3 | | |
-| Batalha: derrota do inimigo | 2,2 | 6,6 | 14,2 | | |
-| Batalha: tela de resultado | 2,5 | 7,3 | 15,9 | | |
+| Campo de Walter Island, parado | 2,7 | 3,9 | 6,7 | 10,3 | 15,1 |
+| Batalha: menu de comandos | 4,6 | 7,3 | 11,7 | 17,3 | 24,8 |
 
-O que a tabela diz, para este hardware:
+Estes trechos só foram medidos antes da otimização do desenho (seção
+abaixo); hoje devem custar menos, mas não foram refeitos:
 
-- **720 linhas** é a maior resolução em que tudo o que foi medido cabe no
-  limite. É o padrão do `run`. O trecho mais apertado é o menu de comandos da
-  batalha, com 13,8 ms.
-- **1080 linhas** segura a velocidade nas cenas leves e cai nos menus de
-  Load e de Save e no menu de comandos da batalha, para perto de dois terços
-  da velocidade.
-- **1440 e 2160 linhas** não chegam à velocidade cheia nem com o personagem
-  parado no campo.
+| Trecho | 480 | 720 | 1080 |
+|---|---|---|---|
+| Menu de Load | 4,2 | 10,6 | 22,1 |
+| Menu de Save | 4,9 | 11,9 | 24,8 |
+| Batalha: ataque "Pepper Breath" | 2,4 | 6,8 | 14,3 |
+| Batalha: derrota do inimigo | 2,2 | 6,6 | 14,2 |
+| Batalha: tela de resultado | 2,5 | 7,3 | 15,9 |
+
+Com janela, em 16:9, sem som, no menu de comandos da batalha (o trecho mais
+pesado medido), com a máquina descansada, por cerca de 15 segundos:
+
+| Resolução | Antes da otimização | Agora |
+|---|---|---|
+| 1080 | não medido | 60 fps |
+| 1440 | 24 fps | 49 a 51 fps |
+| 2160 (4K) | não medido | 35 a 37 fps |
+
+O que as tabelas dizem, para este hardware:
+
+- **1080 linhas** cabe na velocidade cheia no campo e no menu de comandos da
+  batalha, e é o padrão do `run`.
+- **1440 linhas** fica um pouco abaixo da velocidade cheia no trecho mais
+  pesado; **2160 linhas**, bem abaixo. No campo, as duas cabem no limite sem
+  janela; com janela, não foi medido.
+- **Com a máquina quente tudo cai.** Depois de mais de dez minutos de medidas
+  pesadas seguidas, o mesmo trecho com janela deu 10 a 16 fps a 1440 linhas e
+  8 a 12 fps na versão antiga. Após 4 minutos de descanso, voltou aos números
+  da tabela. Numa sessão longa, conte com menos do que a tabela mostra.
+- A janela custa perto de 2,5 ms por quadro a mais do que a medida sem
+  janela.
 
 O jogo desenha 30 quadros por segundo no campo (um a cada dois quadros de
 vídeo); os números acima são por quadro de vídeo.
@@ -300,8 +338,8 @@ chamado direto (os argumentos são os do toolkit):
 
 ## Otimização do desenho por GPU
 
-Frente pedida pelo dono em 2026-12-16, para resoluções acima de 720 linhas.
-Até aqui só há investigação; nenhum código do desenho mudou.
+Frente pedida pelo dono em 2026-12-16, para resoluções acima de 720 linhas,
+que eram o padrão na época.
 
 **Como o desenho funciona.** A memória de vídeo do console (4 MB) vive na
 GPU, ampliada: cada palavra tem escala² cópias, uma por amostra. O desenho é
@@ -311,89 +349,84 @@ primitivas de um lote são separadas por tiles de 16 x 16 amostras na CPU
 com textura, teste de alfa, de profundidade e mistura calculados amostra a
 amostra. O custo cresce com o número de amostras, ou seja, com escala².
 
-**Onde o tempo vai**, no trecho mais pesado medido (menu de comandos da
-batalha), pelo perfil por comando (`PS2_GPU_PROFILE`). O perfil mede cada
-comando num passo próprio, o que infla os valores absolutos; valem as
-proporções:
+**Resultado**, sem janela, em ms por quadro, antes e depois, medidos na mesma
+sessão:
 
-| Passo | 480 | 1080 | 2160 (4K) |
+| Trecho | 1080 | 1440 | 2160 (4K) |
 |---|---|---|---|
-| `raster` (desenho) | 75% | 78% | 78% |
-| `upload` (texturas enviadas pelo jogo) | 10% | 17% | 18% |
-| `load_clut` (paletas) | 10% | 4% | 2% |
-| `decode` e `snapshot` | 5% | 2% | 1% |
+| Campo, parado | 16,3 → 6,7 | 25,0 → 10,3 | 38,7 → 15,1 |
+| Batalha: menu de comandos | 25,8 → 11,7 | 39,8 → 17,3 | 58,7 → 24,8 |
 
-- Um quadro desse menu tem 263 lotes de desenho, 322 envios de textura e 307
-  cargas de paleta.
-- No `raster`, o que pesa são os retângulos de tela cheia (fundo, painéis
-  translúcidos, efeito que lê a própria tela): cada um toca todas as amostras
-  da tela, e há vários por quadro. A geometria 3D (um lote com 6,4 mil
-  triângulos) pesa pouco em resolução alta.
-- O `upload` grava cada texel escala² vezes, embora as cópias sejam iguais:
-  o custo dele cresce com a resolução sem necessidade.
+**O que mudou no desenho:**
 
-**Quanto falta.** O tempo por quadro cresce perto de 2,0 ms por unidade de
-escala² nesse menu (1,4 ms no campo), sobre uma parte fixa de 5,6 ms. Para
-caber em 16,7 ms, o custo por amostra precisa cair cerca de 1,6 vez a 1080
-linhas, 2,9 vezes a 1440 e 4,6 vezes a 2160.
+1. **Textura enviada é gravada uma vez só.** Uma página que só recebeu envios
+   tem todas as amostras iguais, então só a primeira é gravada, e quem lê
+   consulta um mapa de páginas. Quando a página passa a ser desenhada, as
+   amostras são replicadas antes (`spread`). Ao salvar um estado tudo é
+   replicado, e o formato do arquivo não muda.
+2. **Programa de desenho especializado.** O shader decidia de novo, em cada
+   amostra, o formato, a mistura e os testes de cada primitiva. Agora o que é
+   igual no lote inteiro vira constante de compilação. Foi o maior ganho.
+   Com janela, os programas são compilados em segundo plano, e o genérico
+   desenha até ficarem prontos. `PS2_GPU_PROGRAMS=0` desliga.
+3. **Controle por grupo de bits.** O jogo guarda texturas de 4 bits nos 8
+   bits livres da profundidade de 24. Esses bits passaram a ser acompanhados
+   à parte, e mexer num grupo não fecha mais o lote que usa o outro.
+4. **Mistura de textura com os quatro canais de uma vez**: cerca de 7%.
+5. **Gravação parcial com uma operação atômica**, e nenhuma quando o valor
+   não muda: cerca de 4% na batalha.
+6. **Espaço maior para texturas decodificadas** (64 MB), que enchia no meio
+   do quadro da batalha: cerca de 1%.
 
-**Experimento: quanto custa o `upload` gravar uma cópia por amostra.** Numa
-cópia de rascunho do projeto, fora da árvore, o `upload` passou a gravar cada
-amostra duas vezes. A imagem não muda, e a diferença de tempo é o custo dessa
-gravação. Tempo por quadro, sem janela, em ms:
+**Erros herdados corrigidos**, cada um com um teste que falhava antes:
 
-| Trecho | Resolução | Normal | Gravando em dobro | Diferença |
-|---|---|---|---|---|
-| Batalha: menu de comandos | 480 | 7,8 | 8,0 | 0,2 |
-| Batalha: menu de comandos | 1080 | 24,7 | 32,5 | 7,8 |
-| Batalha: menu de comandos | 2160 | 56,2 | 78,0 | 21,8 |
-| Campo, parado | 1080 | 14,5 | 22,6 | 8,1 |
-| Campo, parado | 2160 | 39,7 | 55,4 | 15,7 |
+- O cache de texturas descartava entradas que não seriam sobrescritas. Uma
+  textura vista pela segunda vez esvaziava o cache ou forçava um envio à GPU:
+  na batalha, 4390 envios caíram para 130 no mesmo trecho.
+- Uma textura que não começa no início de uma página ignorava a última página
+  ao perguntar se aquilo já tinha sido desenhado.
 
-A 1080 linhas, a gravação por amostra das texturas custa perto de 8 ms por
-quadro nos dois trechos: mais da metade do quadro no campo e um terço no menu
-da batalha. É bem mais do que a proporção do perfil sugeria. As texturas são
-quase todas de paleta (4 ou 8 bits por texel), em que vários texels dividem
-a mesma palavra da memória, e cada cópia é gravada com duas operações
-atômicas nessa palavra.
+**A imagem.** Até o primeiro passo os quadros eram idênticos aos de antes,
+byte a byte. Os programas especializados e a mistura nova mudam o
+arredondamento: nas 11 combinações de trecho e resolução comparadas, no pior
+quadro 12 pixels diferem, sempre por 1 nível em 255. Essa é a tolerância
+aceita para mudanças no desenho.
 
-**Estimativa, ainda não medida:** se o `upload` gravar uma cópia só de cada
-texel, sobra um nono desse custo a 1080 linhas. O menu da batalha iria de
-24,7 para perto de 18 ms e o campo de 14,5 para perto de 7 ms.
+**Testado e descartado**, para não repetir:
 
-Um atalho foi testado e descartado: gravar só a primeira amostra sem mudar
-quem lê. O desenho passa a ler lixo nas outras amostras, a imagem sai errada
-e o quadro fica mais lento (28,9 ms no menu da batalha a 1080). A mudança
-certa precisa tratar junto todos os leitores da memória de vídeo.
+- Juntar num lote só as letras do menu, que o jogo envia e desenha uma a uma
+  (cerca de 300 lotes por atualização): nenhum ganho a 2160 linhas.
+- Guardar cor e profundidade em variáveis locais durante o tile: nenhum ganho.
+- Decodificar só o retângulo usado da textura, calcular as coordenadas uma
+  vez só e fazer a conta de cor com os canais juntos: dentro do ruído.
+- Cortar retângulos opacos encobertos: não existem nos trechos medidos. O
+  lote que parecia ser isso é o cenário, em triângulos.
+- A estimativa antiga de ganhar 8 ms só com o passo 1 estava errada: ele
+  rendeu perto de 1,3 ms no campo e 0,5 ms na batalha, a 1080 linhas.
 
-**Caminhos**, do mais promissor para o menos:
+**Onde o tempo vai agora**, na batalha a 2160 linhas, desligando o desenho
+por partes (medido antes dos itens 4 e 5, total de 26,3 ms):
 
-1. `upload` que não depende da escala: gravar uma cópia só de cada texel
-   enviado. As páginas que só receberam envios têm todas as amostras iguais,
-   e o runtime já sabe quais são (é assim que ele decide pré-decodificar
-   texturas). Falta: os leitores (textura, tela, cópias dentro da memória de
-   vídeo) usarem a primeira amostra nessas páginas, as amostras serem
-   replicadas quando uma página dessas passa a ser desenhada, e os estados
-   salvos continuarem válidos.
-2. Menos trabalho fixo por amostra no `raster`: o estado de cada primitiva é
-   decodificado de novo em cada amostra, e num retângulo de tela cheia com
-   textura sem filtro as amostras de um mesmo pixel refazem a mesma conta.
-3. Tiles já cobertos por um retângulo opaco posterior do mesmo lote não
-   precisam das primitivas anteriores.
+| Parte | ms |
+|---|---|
+| Fora do desenho: envios, paletas e processador | 5,3 |
+| Percorrer a lista de primitivas do tile | 3,6 |
+| Cobertura e interpolação | 4,8 |
+| Textura | 6,5 |
+| Testes, mistura e gravação | 6,1 |
 
-A imagem do jogo sem janela é determinística: toda mudança no desenho é
-conferida comparando os quadros, byte a byte, com os de antes, em cada
-resolução.
+Não há mais um custo dominante. Chegar a 60 fps a 2160 linhas na batalha pede
+outra abordagem, como calcular a textura uma vez por pixel e não por amostra,
+o que muda a imagem e é decisão do dono.
+
+**Como medir sem se enganar.** A máquina esquenta em poucos minutos de carga e
+os números pioram. Use execuções curtas, com pausa, alternando as versões
+comparadas, e confira a imagem antes de acreditar num ganho.
 
 ## Pendências
 
-- Segunda sessão jogada pelo dono, agora a 720 linhas e com os 8 programas
-  de VU1 traduzidos: batalha com animações de ataque, save e um lugar com
-  muita animação. As linhas `[speed]` do log confirmam ou não as medidas
-  feitas sem janela.
-- O dono conferir o launcher e o volume (lista em "Não conferido").
-- Otimização do desenho por GPU: experimentar os caminhos da seção acima.
-- Outras plataformas: o port de referência já cobre Linux e Windows.
+- O dono jogar uma sessão longa a 1080 linhas e uma a 1440, olhando a imagem e
+  a velocidade.
 
 Menores da revisão, adiados para depois da sessão jogada:
 

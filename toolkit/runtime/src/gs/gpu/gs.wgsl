@@ -12,6 +12,22 @@ struct Params {
 @group(0) @binding(7) var<storage, read_write> decoded: array<u32>;
 
 override SCALE: u32 = 1u;
+override KNOWN_FLAGS: u32 = 0u;
+override FLAGS: u32 = 0u;
+override KNOWN_MODES: u32 = 0u;
+override MODES: u32 = 0u;
+override KNOWN_FPSM: bool = false;
+override FPSM: u32 = 0u;
+override KNOWN_ZPSM: bool = false;
+override ZPSM: u32 = 0u;
+override KNOWN_TPSM: bool = false;
+override TPSM: u32 = 0u;
+override KNOWN_CPSM: bool = false;
+override CPSM: u32 = 0u;
+override KNOWN_KIND: bool = false;
+override KIND: u32 = 0u;
+override KNOWN_DECODED: bool = false;
+override DECODED: bool = false;
 
 const PSMCT32: u32 = 0x00u;
 const PSMCT24: u32 = 0x01u;
@@ -37,6 +53,9 @@ const T_OFF8: u32 = 20480u;
 const T_OFF4: u32 = 28672u;
 
 const CLUT_ENTRIES: u32 = 512u;
+const PAGES_PARAM: u32 = 16u;
+const PAGE_WORDS: u32 = 2048u;
+const ONE_SAMPLE: u32 = 0x40000000u;
 
 fn prm(i: u32) -> u32 {
     return params.v[i / 4u][i % 4u];
@@ -216,17 +235,29 @@ fn addr(f: Fmt, x: u32, y: u32) -> Loc {
     return Loc((a & 0x3FFFFFu) >> 2u, (f.bits >> 11u) + (a & amask) * 8u + (n & nbit) * 4u, f.mask);
 }
 
+fn plane_of(psm: u32) -> u32 {
+    if (psm == PSMT4HH) {
+        return 2u;
+    }
+    return select(0u, 1u, psm == PSMT8H || psm == PSMT4HL);
+}
+
+fn sample_of(psm: u32, word: u32, k: u32) -> u32 {
+    let page = (word >> 11u) & 511u;
+    return select(0u, k, ((prm(PAGES_PARAM + plane_of(psm) * 16u + (page >> 5u)) >> (page & 31u)) & 1u) != 0u);
+}
+
 fn load_at(l: Loc, k: u32) -> u32 {
     return (atomicLoad(&vram[l.word * SCALE * SCALE + k]) >> l.shift) & l.mask;
 }
 
 fn read_sample(psm: u32, bp: u32, bw: u32, x: u32, y: u32, k: u32) -> u32 {
     let l = locate(psm, bp, bw, x, y);
-    return (atomicLoad(&vram[l.word * SCALE * SCALE + k]) >> l.shift) & l.mask;
+    return load_at(l, sample_of(psm, l.word, k));
 }
 
 fn read_pixel(psm: u32, bp: u32, bw: u32, x: u32, y: u32) -> u32 {
-    return read_sample(psm, bp, bw, x, y, 0u);
+    return load_at(locate(psm, bp, bw, x, y), 0u);
 }
 
 fn store(l: Loc, k: u32, value: u32) {
@@ -235,17 +266,19 @@ fn store(l: Loc, k: u32, value: u32) {
         atomicStore(&vram[w], value);
         return;
     }
-    atomicAnd(&vram[w], ~(l.mask << l.shift));
-    atomicOr(&vram[w], (value & l.mask) << l.shift);
+    let change = (atomicLoad(&vram[w]) ^ (value << l.shift)) & (l.mask << l.shift);
+    if (change != 0u) {
+        atomicXor(&vram[w], change);
+    }
 }
 
 fn write_sample(psm: u32, bp: u32, bw: u32, x: u32, y: u32, k: u32, value: u32) {
     store(locate(psm, bp, bw, x, y), k, value);
 }
 
-fn write_pixel(psm: u32, bp: u32, bw: u32, x: u32, y: u32, value: u32) {
+fn write_pixel(psm: u32, bp: u32, bw: u32, x: u32, y: u32, samples: u32, value: u32) {
     let l = locate(psm, bp, bw, x, y);
-    for (var k = 0u; k < SCALE * SCALE; k = k + 1u) {
+    for (var k = 0u; k < samples; k = k + 1u) {
         store(l, k, value);
     }
 }
@@ -307,7 +340,8 @@ fn upload(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         v = bits_at(data[r + 8u], data[r + 9u] + k * bpp, bpp);
     }
-    write_pixel(data[r + 2u], data[r], data[r + 1u], x, y, v);
+    let samples = select(SCALE * SCALE, 1u, (data[r + 10u] & ONE_SAMPLE) != 0u);
+    write_pixel(data[r + 2u], data[r], data[r + 1u], x, y, samples, v);
 }
 
 @compute @workgroup_size(64)
@@ -406,43 +440,6 @@ fn display(@builtin(global_invocation_id) gid: vec3<u32>) {
     scratch[prm(8u) + gid.y * w + gid.x] = c | 0xFF000000u;
 }
 
-struct Setup {
-    flags: u32,
-    fbp: u32,
-    fbw: u32,
-    fpsm: u32,
-    fbmsk: u32,
-    zbp: u32,
-    zpsm: u32,
-    modes: u32,
-    aref: u32,
-    fix: u32,
-    scax0: i32,
-    scax1: i32,
-    scay0: i32,
-    scay1: i32,
-    tbp: u32,
-    tbw: u32,
-    tpsm: u32,
-    tw: u32,
-    th: u32,
-    cpsm: u32,
-    csa: u32,
-    minu: u32,
-    maxu: u32,
-    minv: u32,
-    maxv: u32,
-    ta0: u32,
-    ta1: u32,
-    fogcol: u32,
-    clut: u32,
-    zmax: u32,
-    dec: u32,
-    tf: Fmt,
-    ff: Fmt,
-    zf: Fmt,
-}
-
 const F_IIP: u32 = 1u;
 const F_TME: u32 = 2u;
 const F_FGE: u32 = 4u;
@@ -459,65 +456,175 @@ const F_FBA: u32 = 4096u;
 const F_TCC: u32 = 8192u;
 const F_BILINEAR: u32 = 16384u;
 const F_AEM: u32 = 32768u;
+const F_UPLOADED: u32 = 65536u;
+const F_MIXED: u32 = 131072u;
 
-fn load_setup(at: u32) -> Setup {
-    var s: Setup;
-    s.flags = data[at];
-    s.fbp = data[at + 1u];
-    s.fbw = data[at + 2u];
-    s.fpsm = data[at + 3u];
-    s.fbmsk = data[at + 4u];
-    s.zbp = data[at + 5u];
-    s.zpsm = data[at + 6u];
-    s.modes = data[at + 7u];
-    s.aref = data[at + 8u];
-    s.fix = data[at + 9u];
-    s.scax0 = i32(data[at + 10u] & 0xFFFFu);
-    s.scax1 = i32(data[at + 10u] >> 16u);
-    s.scay0 = i32(data[at + 11u] & 0xFFFFu);
-    s.scay1 = i32(data[at + 11u] >> 16u);
-    s.tbp = data[at + 12u];
-    s.tbw = data[at + 13u];
-    s.tpsm = data[at + 14u];
-    s.tw = data[at + 15u] & 0xFFu;
-    s.th = data[at + 15u] >> 8u;
-    s.cpsm = data[at + 16u];
-    s.csa = data[at + 17u];
-    s.minu = data[at + 18u] & 0xFFFFu;
-    s.maxu = data[at + 18u] >> 16u;
-    s.minv = data[at + 19u] & 0xFFFFu;
-    s.maxv = data[at + 19u] >> 16u;
-    s.ta0 = data[at + 20u] & 0xFFu;
-    s.ta1 = (data[at + 20u] >> 8u) & 0xFFu;
-    s.fogcol = data[at + 21u];
-    s.clut = data[at + 22u];
-    s.zmax = data[at + 23u];
-    s.dec = data[at + 24u];
-    s.tf = fmt_of(s.tpsm, s.tbp, s.tbw);
-    s.ff = fmt_of(s.fpsm, s.fbp, s.fbw);
-    s.zf = fmt_of(s.zpsm, s.zbp, s.fbw);
-    return s;
+fn setup_fbp(s: u32) -> u32 {
+    return data[s + 1u];
 }
 
-fn has(s: Setup, f: u32) -> bool {
-    return (s.flags & f) != 0u;
+fn setup_fbw(s: u32) -> u32 {
+    return data[s + 2u];
 }
 
-fn mode(s: Setup, shift: u32, bits: u32) -> u32 {
-    return (s.modes >> shift) & ((1u << bits) - 1u);
+fn setup_fpsm(s: u32) -> u32 {
+    if (KNOWN_FPSM) {
+        return FPSM;
+    }
+    return data[s + 3u];
+}
+
+fn setup_fbmsk(s: u32) -> u32 {
+    return data[s + 4u];
+}
+
+fn setup_zbp(s: u32) -> u32 {
+    return data[s + 5u];
+}
+
+fn setup_zpsm(s: u32) -> u32 {
+    if (KNOWN_ZPSM) {
+        return ZPSM;
+    }
+    return data[s + 6u];
+}
+
+fn setup_aref(s: u32) -> u32 {
+    return data[s + 8u];
+}
+
+fn setup_fix(s: u32) -> u32 {
+    return data[s + 9u];
+}
+
+fn setup_scax0(s: u32) -> i32 {
+    return i32(data[s + 10u] & 0xFFFFu);
+}
+
+fn setup_scax1(s: u32) -> i32 {
+    return i32(data[s + 10u] >> 16u);
+}
+
+fn setup_scay0(s: u32) -> i32 {
+    return i32(data[s + 11u] & 0xFFFFu);
+}
+
+fn setup_scay1(s: u32) -> i32 {
+    return i32(data[s + 11u] >> 16u);
+}
+
+fn setup_tbp(s: u32) -> u32 {
+    return data[s + 12u];
+}
+
+fn setup_tbw(s: u32) -> u32 {
+    return data[s + 13u];
+}
+
+fn setup_tpsm(s: u32) -> u32 {
+    if (KNOWN_TPSM) {
+        return TPSM;
+    }
+    return data[s + 14u];
+}
+
+fn setup_tw(s: u32) -> u32 {
+    return data[s + 15u] & 0xFFu;
+}
+
+fn setup_th(s: u32) -> u32 {
+    return data[s + 15u] >> 8u;
+}
+
+fn setup_cpsm(s: u32) -> u32 {
+    if (KNOWN_CPSM) {
+        return CPSM;
+    }
+    return data[s + 16u];
+}
+
+fn setup_csa(s: u32) -> u32 {
+    return data[s + 17u];
+}
+
+fn setup_minu(s: u32) -> u32 {
+    return data[s + 18u] & 0xFFFFu;
+}
+
+fn setup_maxu(s: u32) -> u32 {
+    return data[s + 18u] >> 16u;
+}
+
+fn setup_minv(s: u32) -> u32 {
+    return data[s + 19u] & 0xFFFFu;
+}
+
+fn setup_maxv(s: u32) -> u32 {
+    return data[s + 19u] >> 16u;
+}
+
+fn setup_ta0(s: u32) -> u32 {
+    return data[s + 20u] & 0xFFu;
+}
+
+fn setup_ta1(s: u32) -> u32 {
+    return (data[s + 20u] >> 8u) & 0xFFu;
+}
+
+fn setup_fogcol(s: u32) -> u32 {
+    return data[s + 21u];
+}
+
+fn setup_clut(s: u32) -> u32 {
+    return data[s + 22u];
+}
+
+fn setup_zmax(s: u32) -> u32 {
+    return data[s + 23u];
+}
+
+fn setup_dec(s: u32) -> u32 {
+    return data[s + 24u];
+}
+
+fn setup_tf(s: u32) -> Fmt {
+    return fmt_of(setup_tpsm(s), setup_tbp(s), setup_tbw(s));
+}
+
+fn setup_ff(s: u32) -> Fmt {
+    return fmt_of(setup_fpsm(s), setup_fbp(s), setup_fbw(s));
+}
+
+fn setup_zf(s: u32) -> Fmt {
+    return fmt_of(setup_zpsm(s), setup_zbp(s), setup_fbw(s));
+}
+
+fn has(s: u32, f: u32) -> bool {
+    if ((KNOWN_FLAGS & f) == f) {
+        return (FLAGS & f) != 0u;
+    }
+    return (data[s] & f) != 0u;
+}
+
+fn mode(s: u32, shift: u32, bits: u32) -> u32 {
+    let mask = (1u << bits) - 1u;
+    if (((KNOWN_MODES >> shift) & mask) == mask) {
+        return (MODES >> shift) & mask;
+    }
+    return (data[s + 7u] >> shift) & mask;
 }
 
 fn clamp255(v: i32) -> i32 {
     return clamp(v, 0, 255);
 }
 
-fn expand16(c: u32, s: Setup) -> u32 {
+fn expand16(c: u32, s: u32) -> u32 {
     let r = (c & 0x1Fu) << 3u;
     let g = ((c >> 5u) & 0x1Fu) << 3u;
     let b = ((c >> 10u) & 0x1Fu) << 3u;
-    var a = s.ta0;
+    var a = setup_ta0(s);
     if ((c & 0x8000u) != 0u) {
-        a = s.ta1;
+        a = setup_ta1(s);
     } else if (has(s, F_AEM) && (c & 0x7FFFu) == 0u) {
         a = 0u;
     }
@@ -541,12 +648,12 @@ fn wrap_coord(v: i32, size: i32, m: u32, mn: u32, mx: u32) -> i32 {
     }
 }
 
-fn texel_x(s: Setup, xi: i32) -> u32 {
-    return u32(wrap_coord(xi, 1 << s.tw, mode(s, 24u, 2u), s.minu, s.maxu));
+fn texel_x(s: u32, xi: i32) -> u32 {
+    return u32(wrap_coord(xi, 1 << setup_tw(s), mode(s, 24u, 2u), setup_minu(s), setup_maxu(s)));
 }
 
-fn texel_y(s: Setup, yi: i32) -> u32 {
-    return u32(wrap_coord(yi, 1 << s.th, mode(s, 26u, 2u), s.minv, s.maxv));
+fn texel_y(s: u32, yi: i32) -> u32 {
+    return u32(wrap_coord(yi, 1 << setup_th(s), mode(s, 26u, 2u), setup_minv(s), setup_maxv(s)));
 }
 
 var<private> snapshot_lo: u32 = 0u;
@@ -561,22 +668,37 @@ fn load_texel(l: Loc, k: u32) -> u32 {
     return load_at(l, k);
 }
 
-fn fetch(s: Setup, xi: i32, yi: i32, k: u32) -> u32 {
-    let x = texel_x(s, xi);
-    let y = texel_y(s, yi);
-    if (s.dec != 0xFFFFFFFFu) {
-        return decoded[s.dec + (y << s.tw) + x];
+fn texture_sample(s: u32, word: u32, k: u32) -> u32 {
+    if (has(s, F_UPLOADED)) {
+        return 0u;
     }
-    return convert(s, load_texel(addr(s.tf, x, y), k));
+    if (has(s, F_MIXED)) {
+        return sample_of(setup_tpsm(s), word, k);
+    }
+    return k;
 }
 
-fn convert(s: Setup, raw: u32) -> u32 {
-    switch s.tpsm {
+fn fetch(s: u32, xi: i32, yi: i32, k: u32) -> u32 {
+    let x = texel_x(s, xi);
+    let y = texel_y(s, yi);
+    var ready = DECODED;
+    if (!KNOWN_DECODED) {
+        ready = setup_dec(s) != 0xFFFFFFFFu;
+    }
+    if (ready) {
+        return decoded[setup_dec(s) + (y << setup_tw(s)) + x];
+    }
+    let l = addr(setup_tf(s), x, y);
+    return convert(s, load_texel(l, texture_sample(s, l.word, k)));
+}
+
+fn convert(s: u32, raw: u32) -> u32 {
+    switch setup_tpsm(s) {
         case 0x00u, 0x30u {
             return raw;
         }
         case 0x01u, 0x31u {
-            var a = s.ta0;
+            var a = setup_ta0(s);
             if (has(s, F_AEM) && (raw & 0xFFFFFFu) == 0u) {
                 a = 0u;
             }
@@ -586,15 +708,15 @@ fn convert(s: Setup, raw: u32) -> u32 {
             return expand16(raw, s);
         }
         case 0x13u, 0x1Bu {
-            let e = clut[s.clut * CLUT_ENTRIES + (raw & 255u)];
-            if (s.cpsm == PSMCT32 || s.cpsm == PSMCT24) {
+            let e = clut[setup_clut(s) * CLUT_ENTRIES + (raw & 255u)];
+            if (setup_cpsm(s) == PSMCT32 || setup_cpsm(s) == PSMCT24) {
                 return e;
             }
             return expand16(e, s);
         }
         case 0x14u, 0x24u, 0x2Cu {
-            let e = clut[s.clut * CLUT_ENTRIES + (((s.csa & 15u) * 16u + (raw & 15u)) & 511u)];
-            if (s.cpsm == PSMCT32 || s.cpsm == PSMCT24) {
+            let e = clut[setup_clut(s) * CLUT_ENTRIES + (((setup_csa(s) & 15u) * 16u + (raw & 15u)) & 511u)];
+            if (setup_cpsm(s) == PSMCT32 || setup_cpsm(s) == PSMCT24) {
                 return e;
             }
             return expand16(e, s);
@@ -605,7 +727,7 @@ fn convert(s: Setup, raw: u32) -> u32 {
     }
 }
 
-fn sample(s: Setup, uin: f32, vin: f32, k: u32) -> u32 {
+fn sample(s: u32, uin: f32, vin: f32, k: u32) -> u32 {
     if (!has(s, F_BILINEAR)) {
         return fetch(s, i32(floor(uin)), i32(floor(vin)), k);
     }
@@ -616,23 +738,22 @@ fn sample(s: Setup, uin: f32, vin: f32, k: u32) -> u32 {
     return blend4(fetch(s, x0, y0, k), fetch(s, x0 + 1, y0, k), fetch(s, x0, y0 + 1, k), fetch(s, x0 + 1, y0 + 1, k), u - f32(x0), v - f32(y0));
 }
 
-fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
-    var out = 0u;
-    for (var ch = 0u; ch < 32u; ch = ch + 8u) {
-        let a = f32((c00 >> ch) & 0xFFu);
-        let b = f32((c10 >> ch) & 0xFFu);
-        let c = f32((c01 >> ch) & 0xFFu);
-        let d = f32((c11 >> ch) & 0xFFu);
-        let top = a + (b - a) * fx;
-        let bottom = c + (d - c) * fx;
-        out = out | (u32(clamp(top + (bottom - top) * fy + 0.5, 0.0, 255.0)) << ch);
-    }
-    return out;
+fn channels(c: u32) -> vec4<f32> {
+    return vec4<f32>((vec4<u32>(c) >> vec4<u32>(0u, 8u, 16u, 24u)) & vec4<u32>(0xFFu));
 }
 
-fn read_frame(s: Setup, l: Loc, k: u32) -> u32 {
+fn blend4(c00: u32, c10: u32, c01: u32, c11: u32, fx: f32, fy: f32) -> u32 {
+    let a = channels(c00);
+    let c = channels(c01);
+    let top = a + (channels(c10) - a) * fx;
+    let bottom = c + (channels(c11) - c) * fx;
+    let mixed = vec4<u32>(clamp(top + (bottom - top) * fy + 0.5, vec4<f32>(0.0), vec4<f32>(255.0)));
+    return mixed.x | (mixed.y << 8u) | (mixed.z << 16u) | (mixed.w << 24u);
+}
+
+fn read_frame(s: u32, l: Loc, k: u32) -> u32 {
     let raw = load_at(l, k);
-    switch s.fpsm {
+    switch setup_fpsm(s) {
         case 0x01u {
             return raw | 0x80000000u;
         }
@@ -657,8 +778,8 @@ fn pack16(v: u32) -> u32 {
     return ((v >> 3u) & 0x1Fu) | (((v >> 11u) & 0x1Fu) << 5u) | (((v >> 19u) & 0x1Fu) << 10u) | a;
 }
 
-fn write_frame(s: Setup, l: Loc, k: u32, c: u32, mask: u32) {
-    switch s.fpsm {
+fn write_frame(s: u32, l: Loc, k: u32, c: u32, mask: u32) {
+    switch setup_fpsm(s) {
         case 0x02u, 0x0Au {
             let old = load_at(l, k);
             var m16 = pack16(mask);
@@ -696,8 +817,8 @@ struct Attr {
     z: u32,
 }
 
-fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
-    if (x < s.scax0 || x > s.scax1 || y < s.scay0 || y > s.scay1) {
+fn plot(s: u32, x: i32, y: i32, k: u32, at: Attr) {
+    if (x < setup_scax0(s) || x > setup_scax1(s) || y < setup_scay0(s) || y > setup_scay1(s)) {
         return;
     }
     let scanmsk = mode(s, 28u, 2u);
@@ -709,8 +830,8 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
     }
     let ux = u32(x);
     let uy = u32(y);
-    let z = min(at.z, s.zmax);
-    let fl = addr(s.ff, ux, uy);
+    let z = min(at.z, setup_zmax(s));
+    let fl = addr(setup_ff(s), ux, uy);
     var zl = Loc(0u, 0u, 0u);
 
     var dst = 0u;
@@ -729,9 +850,9 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
         if (ztst == 0u) {
             return;
         }
-        zl = addr(s.zf, ux, uy);
+        zl = addr(setup_zf(s), ux, uy);
         if (ztst != 1u) {
-            let old = load_at(zl, k) & s.zmax;
+            let old = load_at(zl, k) & setup_zmax(s);
             if ((ztst == 2u && z < old) || (ztst == 3u && z <= old)) {
                 return;
             }
@@ -753,8 +874,8 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
             if (q == 0.0) {
                 q = 1.0;
             }
-            u = at.s / q * f32(1u << s.tw);
-            v = at.t / q * f32(1u << s.th);
+            u = at.s / q * f32(1u << setup_tw(s));
+            v = at.t / q * f32(1u << setup_th(s));
         }
         let t = sample(s, u, v, k);
         let tr = i32(t & 0xFFu);
@@ -799,9 +920,9 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
     }
     if (has(s, F_FGE)) {
         let f = i32(at.f);
-        let fr = i32(s.fogcol & 0xFFu);
-        let fg = i32((s.fogcol >> 8u) & 0xFFu);
-        let fb = i32((s.fogcol >> 16u) & 0xFFu);
+        let fr = i32(setup_fogcol(s) & 0xFFu);
+        let fg = i32((setup_fogcol(s) >> 8u) & 0xFFu);
+        let fb = i32((setup_fogcol(s) >> 16u) & 0xFFu);
         r = (f * r + (255 - f) * fr) >> 8u;
         g = (f * g + (255 - f) * fg) >> 8u;
         b = (f * b + (255 - f) * fb) >> 8u;
@@ -821,22 +942,22 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
                 ok = true;
             }
             case 2u {
-                ok = av < s.aref;
+                ok = av < setup_aref(s);
             }
             case 3u {
-                ok = av <= s.aref;
+                ok = av <= setup_aref(s);
             }
             case 4u {
-                ok = av == s.aref;
+                ok = av == setup_aref(s);
             }
             case 5u {
-                ok = av >= s.aref;
+                ok = av >= setup_aref(s);
             }
             case 6u {
-                ok = av > s.aref;
+                ok = av > setup_aref(s);
             }
             default {
-                ok = av != s.aref;
+                ok = av != setup_aref(s);
             }
         }
         if (!ok) {
@@ -871,7 +992,7 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
             let bb = mode(s, 14u, 2u);
             let bc = mode(s, 16u, 2u);
             let bd = mode(s, 18u, 2u);
-            var cc = i32(s.fix);
+            var cc = i32(setup_fix(s));
             if (bc == 0u) {
                 cc = a;
             } else if (bc == 1u) {
@@ -913,7 +1034,7 @@ fn plot(s: Setup, x: i32, y: i32, k: u32, at: Attr) {
         if (has(s, F_FBA)) {
             out_a = out_a | 0x80u;
         }
-        var mask = s.fbmsk;
+        var mask = setup_fbmsk(s);
         if (!write_alpha) {
             mask = mask | 0xFF000000u;
         }
@@ -953,8 +1074,11 @@ fn edge_in(w: f32, inclusive: u32) -> bool {
     return w > 0.0 || (w == 0.0 && inclusive != 0u);
 }
 
-fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
-    let kind = data[p + 1u];
+fn shade_at(p: u32, s: u32, x: i32, y: i32, k: u32, px: f32, py: f32) {
+    var kind = KIND;
+    if (!KNOWN_KIND) {
+        kind = data[p + 1u];
+    }
     var at: Attr;
     switch kind {
         case 0u {
@@ -994,12 +1118,12 @@ fn shade_at(p: u32, s: Setup, x: i32, y: i32, k: u32, px: f32, py: f32) {
                 if (q == 0.0) {
                     q = 1.0;
                 }
-                du = du / q * f32(1u << s.tw);
-                dv = dv / q * f32(1u << s.th);
+                du = du / q * f32(1u << setup_tw(s));
+                dv = dv / q * f32(1u << setup_th(s));
             }
             var ux = px;
             var uy = py;
-            let direct = s.tpsm == 0x00u || s.tpsm == 0x01u || s.tpsm == 0x02u || s.tpsm == 0x0Au || s.tpsm >= 0x30u;
+            let direct = setup_tpsm(s) == 0x00u || setup_tpsm(s) == 0x01u || setup_tpsm(s) == 0x02u || setup_tpsm(s) == 0x0Au || setup_tpsm(s) >= 0x30u;
             let point = has(s, F_TME) && (!has(s, F_BILINEAR) || direct);
             if (point && abs(du) >= abs(dx) * 0.999) {
                 ux = f32(x);
@@ -1080,10 +1204,31 @@ fn decode(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (i >= prm(2u)) {
         return;
     }
-    let s = load_setup(prm(0u));
-    let x = i & ((1u << s.tw) - 1u);
-    let y = i >> s.tw;
-    decoded[prm(1u) + i] = convert(s, load_at(addr(s.tf, x, y), 0u));
+    let s = prm(0u);
+    let x = i & ((1u << setup_tw(s)) - 1u);
+    let y = i >> setup_tw(s);
+    decoded[prm(1u) + i] = convert(s, load_at(addr(setup_tf(s), x, y), 0u));
+}
+
+@compute @workgroup_size(64)
+fn spread(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x + gid.y * 64u * 1024u;
+    if (i >= prm(1u)) {
+        return;
+    }
+    let claimed = data[prm(0u) + i / PAGE_WORDS];
+    let planes = claimed >> 16u;
+    let mask = select(0u, 0xFFFFFFu, (planes & 1u) != 0u) | select(0u, 0xF000000u, (planes & 2u) != 0u) | select(0u, 0xF0000000u, (planes & 4u) != 0u);
+    let at = ((claimed & 0xFFFFu) * PAGE_WORDS + i % PAGE_WORDS) * SCALE * SCALE;
+    let value = atomicLoad(&vram[at]);
+    for (var k = 1u; k < SCALE * SCALE; k = k + 1u) {
+        if (mask == 0xFFFFFFFFu) {
+            atomicStore(&vram[at + k], value);
+        } else {
+            atomicAnd(&vram[at + k], ~mask);
+            atomicOr(&vram[at + k], value & mask);
+        }
+    }
 }
 
 @compute @workgroup_size(64)
@@ -1131,13 +1276,13 @@ fn raster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) l
     snapshot_stride = max(prm(7u), 1u);
     snapshot_run = prm(8u);
     var last_setup = 0xFFFFFFFFu;
-    var s: Setup;
+    var s = 0u;
     for (var i = 0u; i < count; i = i + 1u) {
         let h = first + i;
         let p = prims + ((data[lists + (h >> 1u)] >> ((h & 1u) * 16u)) & 0xFFFFu) * PRIM_WORDS;
         let si = data[p];
         if (si != last_setup) {
-            s = load_setup(setups + si * SETUP_WORDS);
+            s = setups + si * SETUP_WORDS;
             last_setup = si;
         }
         let lo = data[p + 2u];

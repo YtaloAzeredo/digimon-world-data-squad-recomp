@@ -14,7 +14,7 @@ from tools.regen import ensure_iso_link, seed_entries
 ASPECTS = ("4:3", "16:9", "21:9")
 SCALES = {480: 1, 720: 2, 1080: 3, 1440: 4, 2160: 5}
 DEFAULT_ASPECT = "16:9"
-DEFAULT_RES = 720
+DEFAULT_RES = 1080
 MAX_VOLUME = 100
 WINDOW_TITLE = "Digimon World Data Squad - Recomp"
 OVERRIDABLE = {

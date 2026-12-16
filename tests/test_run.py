@@ -50,7 +50,7 @@ class SettingsTest(RunCase):
     def test_supported_choices_and_defaults(self):
         self.assertEqual(ASPECTS, ("4:3", "16:9", "21:9"))
         self.assertEqual(SCALES, {480: 1, 720: 2, 1080: 3, 1440: 4, 2160: 5})
-        self.assertEqual((DEFAULT_ASPECT, DEFAULT_RES), ("16:9", 720))
+        self.assertEqual((DEFAULT_ASPECT, DEFAULT_RES), ("16:9", 1080))
 
     def test_window_size(self):
         self.assertEqual(window_size("16:9", 1080), (1920, 1080))
@@ -68,7 +68,7 @@ class SettingsTest(RunCase):
         env = run_env(self.paths, DEFAULT_ASPECT, DEFAULT_RES, 100, {})
         self.assertEqual(
             (env["PS2_ASPECT"], env["PS2_SCALE"], env["PS2_WINDOW_SIZE"]),
-            ("16:9", "2", "2560x1440"),
+            ("16:9", "3", "1920x1080"),
         )
         self.assertEqual(env["PS2_QUIT_KEYS"], "ctrl+q")
         self.assertEqual(env["PS2_QUIT_PAD"], "select+start")
@@ -76,9 +76,9 @@ class SettingsTest(RunCase):
         self.assertEqual(env["PS2_WINDOW_TITLE"], "Digimon World Data Squad - Recomp")
         self.assertEqual(env["PS2_TITLE_STATS"], "1")
 
-    def test_env_for_1080_lines(self):
-        env = run_env(self.paths, "16:9", 1080, 100, {})
-        self.assertEqual((env["PS2_SCALE"], env["PS2_WINDOW_SIZE"]), ("3", "1920x1080"))
+    def test_env_for_720_lines(self):
+        env = run_env(self.paths, "16:9", 720, 100, {})
+        self.assertEqual((env["PS2_SCALE"], env["PS2_WINDOW_SIZE"]), ("2", "2560x1440"))
 
     def test_env_for_original_resolution_in_4_3(self):
         env = run_env(self.paths, "4:3", 480, 100, {})
