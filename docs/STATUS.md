@@ -7,8 +7,12 @@ código e da imagem do disco, pela linha de comando `dwds`. Sem janela, ele vai
 do boot aos diálogos da introdução do New Game. Com janela, abre pela GPU
 (Metal) a 60 quadros por segundo nos logos e no vídeo de abertura.
 
-Ainda falta uma pessoa jogar: imagem, som, controle, save e velocidade dentro
-do jogo não foram conferidos.
+O dono jogou uma sessão (novo jogo, primeira área, batalha e save) e disse
+que tudo funcionou: imagem, som, controle e save. Houve quedas de quadros com
+engasgos no som em animações de ataque na batalha, ao salvar e em lugares com
+muita animação. A causa principal é o custo da resolução de 1080 linhas na
+placa de vídeo; por isso o padrão do `run` passou para 720 linhas. A
+investigação está em "Sessão jogada" e as medidas em "Desempenho", abaixo.
 
 Commits fixados:
 
@@ -44,16 +48,60 @@ com a captura do port de referência.
 
 ## Não conferido
 
-- Imagem vista por uma pessoa na janela (só os quadros sem janela foram
-  olhados).
-- Som.
-- Teclado e controle.
-- Salvar e carregar no memory card.
-- Velocidade na primeira área e em batalha.
-- Tela cheia, 4:3, 21:9 e as resoluções diferentes de 1080.
+- Teclado e controle físico, um a um: a sessão jogada usou um deles e não
+  foi dito qual.
+- A velocidade com janela na primeira área, em batalha e no save: as medidas
+  de "Desempenho" foram feitas sem janela, e as da sessão jogada se perderam.
+- O jogo a 720 linhas visto por uma pessoa (a sessão jogada foi a 1080).
+- Tela cheia, 4:3 e 21:9.
 - O projeto numa pasta com espaços no caminho (a imagem com espaços no
   nome foi conferida).
 - Macs com Intel.
+
+## Sessão jogada
+
+Jogada pelo dono, em 16:9 a 1080 linhas, com o roteiro: novo jogo, primeira
+área, batalha, salvar, fechar, abrir de novo e carregar.
+
+- **O que funcionou**, segundo o dono: tudo. O arquivo do memory card
+  (`save_data/dwds.ps2`) foi criado no save, e a execução seguinte montou o
+  cartão a partir dele.
+- **O que incomodou.** Quedas de quadros com engasgos no som em animações de
+  ataque na batalha, ao salvar e em lugares com muita animação.
+- **Como foi investigado.** O log da sessão tinha sido sobrescrito por uma
+  execução curta feita depois (o `run` agora guarda os logs anteriores em
+  `build/runs/`). Os trechos foram então reproduzidos sem janela, a partir de
+  uma cópia do memory card do dono: carregar o save, abrir o menu de Save no
+  ponto de save, andar até cair numa batalha, atacar com "Pepper Breath" e
+  vencer. Em cada trecho foi medido o tempo por quadro (`PS2_TIME`) em várias
+  resoluções. O som marca o ritmo da emulação: quando um quadro custa mais que
+  16,7 ms, o jogo anda mais devagar e o som engasga.
+- **Causa principal: a resolução de 1080 linhas não cabe na placa de vídeo nas
+  cenas pesadas.** O custo cresce com o número de pixels. Em 1080 linhas, o
+  menu de comandos da batalha custa 24,6 ms por quadro e o menu de Save 24,8
+  ms; o campo parado, 14,4 ms, quase no limite. Em 720 linhas tudo o que foi
+  medido fica abaixo de 16,7 ms. A tabela está em "Desempenho". O perfil de
+  GPU (`PS2_GPU_PROFILE`) mostra onde o tempo vai: no campo, a 1080 linhas,
+  23 ms por quadro desenhado no passo `raster` e 4,8 ms no `upload` de
+  texturas; a 480 linhas, 3,8 ms e 0,5 ms.
+- **Causa secundária: programas de VU1 ainda não traduzidos.** A sessão gravou
+  8 programas de VU1 que o build não tinha, e no build nativo programa que
+  falta roda num interpretador. No ataque, a 480 linhas, o quadro custa 2,4 ms
+  com os programas traduzidos e 6,7 ms com todos interpretados. Isso empurra
+  para além do limite uma cena que a 1080 linhas já estava perto dele.
+  `./dwds regen && ./dwds build` já traduziu os 8: são 70 programas agora
+  (21 alvos de salto), e o `smoke` passa no build novo.
+- **O que não é a causa.** A gravação do arquivo do cartão: é uma escrita
+  única de 8 MB, feita 50 quadros depois da última escrita do jogo. O engasgo
+  no save vem do menu de Save, que desenha o cenário 3D com painéis
+  translúcidos por cima.
+- **O que foi feito.** O padrão do `run` passou de 1080 para 720 linhas, como
+  previa o design ("se não der em 1080, o padrão desce para a maior resolução
+  que atingir").
+- **O que não foi feito.** Tornar 1080 linhas ou mais viáveis neste hardware
+  exigiria otimizar o desenho por GPU do toolkit (os passos `raster` e
+  `upload`), que é mexer num subsistema do runtime: pela regra de parada, essa
+  decisão é do dono.
 
 ## Patches no toolkit
 
@@ -108,25 +156,74 @@ Correções específicas de macOS feitas: **1 de 5**. O `smoke` já chegava à
 tela título antes dela.
 
 Nenhuma das outras condições apareceu: nenhuma correção exigiu reescrever um
-subsistema, os testes sintéticos passam em arm64 e a velocidade medida até
-aqui é a de 60 quadros por segundo.
+subsistema, os testes sintéticos passam em arm64, e a 480 linhas, com os
+programas de VU1 traduzidos, o trecho mais pesado medido custa 7,7 ms por
+quadro, menos da metade do limite.
 
 ## Desempenho
+
+Com janela, na GPU (Metal):
 
 | Trecho | Proporção e resolução | Quadros por segundo |
 |---|---|---|
 | Logos e vídeo de abertura (900 quadros) | 16:9, 1080 | 59,9 a 60,0 |
 
-Falta medir na primeira área e numa batalha, depois de uma sessão jogada e de
-`./dwds regen && ./dwds build` para compilar os programas de VU1 anotados. O
-combinado é 60 quadros por segundo em 1080; se não der, o padrão do `run`
-desce para a maior resolução que atingir.
+Sem janela, tempo médio por quadro em milissegundos (`PS2_TIME`), com os
+programas de VU1 traduzidos. O limite para a velocidade cheia é 16,7 ms. A
+medida soma emulação, VU1 e desenho num fio só; com janela, esses trabalhos
+correm em threads separadas, então o número com janela tende a ser igual ou
+melhor, mas isso não foi medido.
+
+| Trecho | 480 | 720 | 1080 | 1440 | 2160 (4K) |
+|---|---|---|---|---|---|
+| Campo de Walter Island, parado | 2,6 | 6,7 | 14,4 | 23,8 | 36,9 |
+| Menu de Load | 4,2 | 10,6 | 22,1 | | |
+| Menu de Save | 4,9 | 11,9 | 24,8 | | |
+| Batalha: menu de comandos | 7,7 | 13,8 | 24,6 | 37,5 | 55,8 |
+| Batalha: ataque "Pepper Breath" | 2,4 | 6,8 | 14,3 | | |
+| Batalha: derrota do inimigo | 2,2 | 6,6 | 14,2 | | |
+| Batalha: tela de resultado | 2,5 | 7,3 | 15,9 | | |
+
+O que a tabela diz, para este hardware:
+
+- **720 linhas** é a maior resolução em que tudo o que foi medido cabe no
+  limite. É o padrão do `run`. O trecho mais apertado é o menu de comandos da
+  batalha, com 13,8 ms.
+- **1080 linhas** segura a velocidade nas cenas leves e cai nos menus de
+  Load e de Save e no menu de comandos da batalha, para perto de dois terços
+  da velocidade.
+- **1440 e 2160 linhas** não chegam à velocidade cheia nem com o personagem
+  parado no campo.
+
+O jogo desenha 30 quadros por segundo no campo (um a cada dois quadros de
+vídeo); os números acima são por quadro de vídeo.
+
+Como repetir essas medidas sem janela, com o executável `build/game/dwds_recomp`
+chamado direto (os argumentos são os do toolkit):
+
+- Use sempre uma **cópia** do memory card em `--memcard`, nunca
+  `save_data/dwds.ps2`.
+- `--press QUADRO:BOTÃO` e `--axis QUADRO:ly:VALOR:DURAÇÃO` roteirizam o
+  controle (o personagem anda pelo analógico esquerdo, não pelo direcional).
+- `--save-state QUADRO:ARQUIVO` grava um estado e `--load-state ARQUIVO`
+  parte dele; com `--load-state`, os quadros das outras opções contam a
+  partir do estado.
+- `--frames-dir PASTA --frame-every N` grava quadros para ver onde o roteiro
+  chegou.
+- `PS2_TIME=+INÍCIO,QUANTOS` imprime o tempo médio por quadro do trecho,
+  `PS2_SCALE=1..5` escolhe a resolução e
+  `PS2_GPU_PROFILE=DE,ATÉ,ARQUIVO` grava o tempo de cada passo da GPU.
 
 ## Pendências
 
-- Sessão jogada pelo dono: novo jogo, primeira área, batalha, salvar, fechar,
-  abrir de novo e carregar; imagem, som e controle.
-- Medir a velocidade nesse trecho e fixar a resolução padrão.
+- Segunda sessão jogada pelo dono, agora a 720 linhas e com os 8 programas
+  de VU1 traduzidos: batalha com animações de ataque, save e um lugar com
+  muita animação. As linhas `[speed]` do log confirmam ou não as medidas
+  feitas sem janela.
+- Decisão do dono: aceitar 720 linhas como o teto prático neste hardware, ou
+  abrir uma frente para otimizar o desenho por GPU do toolkit.
+- Launcher pedido pelo dono: `./dwds run` passa a abrir por um launcher com
+  escolha de resolução (até 4K) e de volume.
 - Oferecer o patch `0002` (e o `0003`) ao toolkit: fica para depois da sessão
   jogada, e só com o pedido do dono.
 - Outras plataformas: o port de referência já cobre Linux e Windows.

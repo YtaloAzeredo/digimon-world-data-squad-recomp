@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,7 @@ from tools.regen import ensure_iso_link, seed_entries
 ASPECTS = ("4:3", "16:9", "21:9")
 SCALES = {480: 1, 720: 2, 1080: 3, 1440: 4, 2160: 5}
 DEFAULT_ASPECT = "16:9"
-DEFAULT_RES = 1080
+DEFAULT_RES = 720
 WINDOW_TITLE = "Digimon World Data Squad - Recomp"
 OVERRIDABLE = {
     "PS2_TITLE_STATS": "1",
@@ -110,7 +111,21 @@ def report(paths: Paths, log_text: str) -> None:
             f"o jogo passou por {learned[0]} endereço(s) e {learned[1]} programa(s) de VU1 que este "
             "build não tinha; para traduzi-los: ./dwds regen && ./dwds build"
         )
-    print(f"log em {paths.run_log}")
+    print(f"log em {paths.run_log}; os das execuções anteriores ficam em {paths.run_logs}")
+
+
+def keep_previous_log(paths: Paths) -> None:
+    log = paths.run_log
+    if not log.is_file():
+        return
+    stamp = time.strftime("%Y-%m-%d-%H%M%S", time.localtime(log.stat().st_mtime))
+    paths.run_logs.mkdir(parents=True, exist_ok=True)
+    target = paths.run_logs / f"{stamp}.log"
+    copy = 2
+    while target.exists():
+        target = paths.run_logs / f"{stamp}-{copy}.log"
+        copy += 1
+    log.replace(target)
 
 
 def run_game(
@@ -129,6 +144,7 @@ def run_game(
     prepare_learning(paths, iso)
     paths.states.mkdir(parents=True, exist_ok=True)
     paths.run_log.parent.mkdir(parents=True, exist_ok=True)
+    keep_previous_log(paths)
     argv = run_argv(paths, fullscreen, extra)
     with paths.run_log.open("w") as output:
         try:

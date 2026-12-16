@@ -101,6 +101,10 @@ class Paths:
         return self.root.joinpath("build", "last-run.log")
 
     @property
+    def run_logs(self) -> Path:
+        return self.root.joinpath("build", "runs")
+
+    @property
     def eerecomp(self) -> Path:
         return self.root.joinpath("thirdparty", "ps2-web-recomp", "build", "tools", "eerecomp")
 

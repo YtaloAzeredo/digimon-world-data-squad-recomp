@@ -269,10 +269,10 @@ class RunCommandTest(CliCase):
         self.assertTrue(err.startswith("dwds: "))
         run_game.assert_not_called()
 
-    def test_defaults_are_16_9_at_1080(self):
+    def test_defaults_are_16_9_at_720(self):
         code, run_game, _ = self.play()
         self.assertEqual(code, 0)
-        self.assertEqual(run_game.call_args.args[1:6], (self.image, "16:9", 1080, False, []))
+        self.assertEqual(run_game.call_args.args[1:6], (self.image, "16:9", 720, False, []))
 
     def test_options_and_extra_arguments_reach_the_game(self):
         _, run_game, _ = self.play(

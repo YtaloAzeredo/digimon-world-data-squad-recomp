@@ -1,7 +1,9 @@
 import contextlib
 import io
+import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -47,7 +49,7 @@ class SettingsTest(RunCase):
     def test_supported_choices_and_defaults(self):
         self.assertEqual(ASPECTS, ("4:3", "16:9", "21:9"))
         self.assertEqual(SCALES, {480: 1, 720: 2, 1080: 3, 1440: 4, 2160: 5})
-        self.assertEqual((DEFAULT_ASPECT, DEFAULT_RES), ("16:9", 1080))
+        self.assertEqual((DEFAULT_ASPECT, DEFAULT_RES), ("16:9", 720))
 
     def test_window_size(self):
         self.assertEqual(window_size("16:9", 1080), (1920, 1080))
@@ -62,16 +64,20 @@ class SettingsTest(RunCase):
             window_size("16:9", 900)
 
     def test_env_for_default_settings(self):
-        env = run_env(self.paths, "16:9", 1080, {})
+        env = run_env(self.paths, DEFAULT_ASPECT, DEFAULT_RES, {})
         self.assertEqual(
             (env["PS2_ASPECT"], env["PS2_SCALE"], env["PS2_WINDOW_SIZE"]),
-            ("16:9", "3", "1920x1080"),
+            ("16:9", "2", "2560x1440"),
         )
         self.assertEqual(env["PS2_QUIT_KEYS"], "ctrl+q")
         self.assertEqual(env["PS2_QUIT_PAD"], "select+start")
         self.assertEqual(env["PS2_STATE_DIR"], str(self.paths.states))
         self.assertEqual(env["PS2_WINDOW_TITLE"], "Digimon World Data Squad - Recomp")
         self.assertEqual(env["PS2_TITLE_STATS"], "1")
+
+    def test_env_for_1080_lines(self):
+        env = run_env(self.paths, "16:9", 1080, {})
+        self.assertEqual((env["PS2_SCALE"], env["PS2_WINDOW_SIZE"]), ("3", "1920x1080"))
 
     def test_env_for_original_resolution_in_4_3(self):
         env = run_env(self.paths, "4:3", 480, {})
@@ -225,6 +231,40 @@ class RunGameTest(RunCase):
         self.log = SPEED_LOG
         self.play()
         self.assertNotIn("dwds regen", self.output.getvalue())
+
+    def previous_session(self, text, moment):
+        self.paths.run_log.parent.mkdir(parents=True, exist_ok=True)
+        self.paths.run_log.write_text(text)
+        os.utime(self.paths.run_log, (moment, moment))
+        return time.strftime("%Y-%m-%d-%H%M%S", time.localtime(moment)) + ".log"
+
+    def test_first_run_keeps_no_previous_log(self):
+        self.install()
+        self.play()
+        kept = list(self.paths.run_logs.iterdir()) if self.paths.run_logs.is_dir() else []
+        self.assertEqual(kept, [])
+
+    def test_log_of_the_previous_session_is_kept_under_its_own_time(self):
+        self.install()
+        name = self.previous_session("sessão jogada\n", 1_700_000_000)
+        self.play()
+        self.assertEqual(self.paths.run_log.read_text(), self.log)
+        self.assertEqual([p.name for p in self.paths.run_logs.iterdir()], [name])
+        self.assertEqual((self.paths.run_logs / name).read_text(), "sessão jogada\n")
+
+    def test_two_sessions_that_ended_in_the_same_second_are_both_kept(self):
+        self.install()
+        name = self.previous_session("segunda\n", 1_700_000_000)
+        self.paths.run_logs.mkdir(parents=True)
+        (self.paths.run_logs / name).write_text("primeira\n")
+        self.play()
+        kept = sorted(p.read_text() for p in self.paths.run_logs.iterdir())
+        self.assertEqual(kept, ["primeira\n", "segunda\n"])
+
+    def test_report_tells_where_the_previous_logs_are(self):
+        self.install()
+        self.play()
+        self.assertIn(str(self.paths.run_logs), self.output.getvalue())
 
 
 if __name__ == "__main__":

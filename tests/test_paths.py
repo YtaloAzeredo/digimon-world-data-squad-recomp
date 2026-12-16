@@ -26,6 +26,7 @@ EXPECTED = {
     "toolkit_tests": "build/toolkit-tests",
     "smoke_dir": "build/smoke",
     "run_log": "build/last-run.log",
+    "run_logs": "build/runs",
     "eerecomp": "thirdparty/ps2-web-recomp/build/tools/eerecomp",
     "vurecomp": "thirdparty/ps2-web-recomp/build/tools/vurecomp",
     "memcard": "save_data/dwds.ps2",

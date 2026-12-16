@@ -3,10 +3,11 @@
 Port nativo do *Digimon World Data Squad* (PlayStation 2, NTSC-U,
 `SLUS-215.98`) para macOS em Apple Silicon, feito por recompilação estática.
 
-> **Estado.** O jogo compila e abre no macOS a partir do código. O boot até a
-> introdução do New Game foi conferido sem janela, e a janela abre a 60
-> quadros por segundo. Som, controle, save e um trecho jogado de verdade ainda
-> não foram conferidos por uma pessoa. Os detalhes ficam em
+> **Estado.** O jogo compila, abre e é jogável no macOS a partir do código:
+> uma sessão com novo jogo, primeira área, batalha e save funcionou, com
+> imagem, som e controle. A 1080 linhas houve quedas de quadros com engasgos
+> no som nas cenas pesadas (menus de batalha e de save); por isso o padrão é
+> 720 linhas. Os detalhes e as medidas ficam em
 > [docs/STATUS.md](docs/STATUS.md).
 
 ## Para que serve
@@ -47,6 +48,7 @@ Tudo o que é gerado na sua máquina vai para pastas fora do git:
 | `build/game/` | o executável `dwds_recomp` |
 | `build/smoke/` | log e quadros da checagem sem janela |
 | `build/last-run.log` | log da última execução com janela |
+| `build/runs/` | logs das execuções anteriores, um por execução |
 | `save_data/` | memory card (`dwds.ps2`) e estados de depuração (`states/`) |
 
 ## O que já foi conferido no Mac
@@ -64,9 +66,17 @@ Conferido num Mac com Apple Silicon (o modelo do chip e as medições ficam em
 - `./dwds test`: os testes do Python, os testes sintéticos do toolkit e o
   smoke passam.
 
-Ainda **não conferido**: a imagem vista por uma pessoa, o som, o teclado e o
-controle, salvar e carregar no memory card, a velocidade na primeira área e
-em batalha, tela cheia, 4:3 e 21:9, as outras resoluções, e Macs com Intel.
+- Uma sessão jogada por uma pessoa, a 1080 linhas: novo jogo, primeira área,
+  batalha e save funcionaram, com imagem, som e controle. Houve quedas de
+  quadros com engasgos no som em animações de ataque, ao salvar e em lugares
+  com muita animação.
+- O custo por quadro, sem janela, no campo, nos menus de Load e de Save e
+  numa batalha, de 480 a 2160 linhas: a 720 linhas tudo o que foi medido cabe
+  na velocidade cheia.
+
+Ainda **não conferido**: a velocidade com janela nesses mesmos trechos, o
+jogo a 720 linhas visto por uma pessoa, teclado e controle físico um a um,
+tela cheia, 4:3 e 21:9, e Macs com Intel.
 
 ## Como rodar
 
@@ -132,9 +142,13 @@ usado.
 | Opção | Efeito |
 |---|---|
 | `--aspect 4:3`, `16:9` ou `21:9` | proporção da tela (padrão: `16:9`) |
-| `--res 480`, `720`, `1080`, `1440` ou `2160` | resolução interna, em linhas (padrão: `1080`) |
+| `--res 480`, `720`, `1080`, `1440` ou `2160` | resolução interna, em linhas (padrão: `720`) |
 | `--fullscreen` | abre em tela cheia |
 | `-- ARGUMENTOS` | repassa argumentos ao executável do jogo |
+
+A resolução interna é o que mais pesa na placa de vídeo. Se o jogo engasgar
+(quadros caindo e som falhando), escolha uma resolução menor: as medidas por
+resolução estão em [docs/STATUS.md](docs/STATUS.md).
 
 Qualquer controle que a SDL2 reconheça deve funcionar. O teclado age como o
 controle 1, com as teclas padrão do toolkit:
@@ -157,10 +171,12 @@ O memory card fica em `save_data/dwds.ps2`, no formato `.ps2` do PCSX2. O
 arquivo só é criado quando o jogo grava no cartão pela primeira vez.
 
 Ao fechar, o `run` mostra a velocidade média e mínima e por que o jogo parou;
-o log completo fica em `build/last-run.log`. Enquanto você joga, o runtime
-anota os trechos de código e os programas de VU1 que este build ainda não
-traduziu (eles rodam interpretados, mais devagar). Quando isso acontece, o
-`run` avisa, e basta rodar:
+o log completo fica em `build/last-run.log`, e os das execuções anteriores em
+`build/runs/`. Enquanto você joga, o runtime anota os trechos de código e os
+programas de VU1 que este build ainda não traduziu. Eles rodam interpretados,
+mais devagar: a primeira vez que um efeito novo aparece (um ataque numa
+batalha, por exemplo) pode vir com queda de quadros e engasgo no som. Quando
+isso acontece, o `run` avisa ao fechar, e basta rodar:
 
 ```sh
 ./dwds regen && ./dwds build
