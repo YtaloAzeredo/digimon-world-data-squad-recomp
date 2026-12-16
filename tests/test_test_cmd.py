@@ -24,8 +24,8 @@ class RunTestsTest(unittest.TestCase):
         self.smoke_code = 0
 
     def ready(self):
-        self.paths.patch_stamp.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.patch_stamp.write_text("x\n")
+        self.paths.gpu_library.parent.mkdir(parents=True, exist_ok=True)
+        self.paths.gpu_library.write_bytes(b"x")
         self.paths.exe.parent.mkdir(parents=True, exist_ok=True)
         self.paths.exe.write_bytes(b"x")
 

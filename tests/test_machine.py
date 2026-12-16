@@ -11,7 +11,6 @@ from tools.machine import (
 )
 
 HEALTHY = {
-    "git": ("/usr/bin/git", "git version 2.50.1"),
     "cmake": ("/opt/homebrew/bin/cmake", "cmake version 4.5.1"),
     "ninja": ("/opt/homebrew/bin/ninja", "1.13.2"),
     "clang++": ("/usr/bin/clang++", "Apple clang version 17.0.0"),
@@ -26,7 +25,7 @@ class MachineTest(unittest.TestCase):
     def which(self, found):
         return lambda name: found.get(name)
 
-    def run(self, versions, failing=()):
+    def fake_run(self, versions, failing=()):
         def fake(argv, **kwargs):
             if argv[0] not in versions:
                 raise FileNotFoundError(argv[0])
@@ -42,7 +41,7 @@ class MachineTest(unittest.TestCase):
         tools.update(changes)
         tools = {name: value for name, value in tools.items() if value is not None}
         which = self.which({name: path for name, (path, _) in tools.items()})
-        run = self.run({path: text for path, text in tools.values()})
+        run = self.fake_run({path: text for path, text in tools.values()})
         return which, run
 
     def requirement(self, name, which, run, python=(3, 9, 6)):
@@ -64,20 +63,20 @@ class MachineTest(unittest.TestCase):
 
     def test_system_bash_3_only_is_not_enough(self):
         which = self.which({"bash": "/bin/bash"})
-        self.assertIsNone(find_bash(which, self.run({"/bin/bash": "3.2.57"}), extra=()))
+        self.assertIsNone(find_bash(which, self.fake_run({"/bin/bash": "3.2.57"}), extra=()))
 
     def test_homebrew_bash_found_even_when_not_first_in_path(self):
-        run = self.run({"/bin/bash": "3.2.57", "/opt/homebrew/bin/bash": "5.3.9"})
+        run = self.fake_run({"/bin/bash": "3.2.57", "/opt/homebrew/bin/bash": "5.3.9"})
         self.assertEqual(
             find_bash(self.which({"bash": "/bin/bash"}), run), "/opt/homebrew/bin/bash"
         )
 
     def test_bash_on_path_wins_when_new_enough(self):
-        run = self.run({"/custom/bash": "5.2.0", "/opt/homebrew/bin/bash": "5.3.9"})
+        run = self.fake_run({"/custom/bash": "5.2.0", "/opt/homebrew/bin/bash": "5.3.9"})
         self.assertEqual(find_bash(self.which({"bash": "/custom/bash"}), run), "/custom/bash")
 
     def test_no_bash_anywhere_is_none(self):
-        self.assertIsNone(find_bash(self.which({}), self.run({})))
+        self.assertIsNone(find_bash(self.which({}), self.fake_run({})))
 
     def test_tool_env_puts_bash_dir_first(self):
         env = tool_env({"PATH": "/usr/bin:/bin", "HOME": "/h"}, "/opt/homebrew/bin/bash")
@@ -95,7 +94,7 @@ class MachineTest(unittest.TestCase):
         self.assertEqual([r.name for r in requirements if not r.ok], [])
         self.assertEqual(
             [r.name for r in requirements],
-            ["python", "git", "clang++", "cmake", "ninja", "bash", "curl", "unzip", "sdl2"],
+            ["python", "clang++", "cmake", "ninja", "bash", "curl", "unzip", "sdl2"],
         )
 
     def test_missing_bash4_is_reported_with_brew_hint(self):
@@ -126,7 +125,7 @@ class MachineTest(unittest.TestCase):
 
     def test_compiler_that_does_not_run_is_reported(self):
         which, _ = self.machine()
-        run = self.run(
+        run = self.fake_run(
             {path: text for path, text in HEALTHY.values()}, failing=("/usr/bin/clang++",)
         )
         req = self.requirement("clang++", which, run)

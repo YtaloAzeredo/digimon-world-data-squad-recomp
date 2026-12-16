@@ -33,7 +33,6 @@ class Tool:
 
 
 FIRST_TOOLS = (
-    Tool("git", "git", ("--version",), (), "xcode-select --install"),
     Tool("clang++", "clang++", ("--version",), (), "xcode-select --install"),
     Tool("cmake", "cmake", ("--version",), (3, 20), "brew install cmake"),
     Tool("ninja", "ninja", ("--version",), (), "brew install ninja"),

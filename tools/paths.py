@@ -14,30 +14,20 @@ class Paths:
 
     @property
     def toolkit(self) -> Path:
-        return self.root.joinpath("thirdparty", "ps2-web-recomp")
+        return self.root.joinpath("toolkit")
 
     @property
-    def port(self) -> Path:
-        return self.root.joinpath("thirdparty", "dwds-port")
+    def gpu_library(self) -> Path:
+        return self.root.joinpath(
+            "toolkit", "third_party", "wgpu-native", "lib", "libwgpu_native.a"
+        )
 
     @property
-    def port_patch(self) -> Path:
-        return self.root.joinpath("thirdparty", "dwds-port", "patches", "ps2recomp-dwds.patch")
+    def probes(self) -> Path:
+        return self.root.joinpath("config", "probes.txt")
 
     @property
-    def port_entries(self) -> Path:
-        return self.root.joinpath("thirdparty", "dwds-port", "config", "entries.txt")
-
-    @property
-    def port_probes(self) -> Path:
-        return self.root.joinpath("thirdparty", "dwds-port", "config", "probes.txt")
-
-    @property
-    def own_patches(self) -> Path:
-        return self.root.joinpath("patches", "toolkit")
-
-    @property
-    def own_entries(self) -> Path:
+    def known_entries(self) -> Path:
         return self.root.joinpath("config", "entries.txt")
 
     @property
@@ -47,10 +37,6 @@ class Paths:
     @property
     def build(self) -> Path:
         return self.root.joinpath("build")
-
-    @property
-    def patch_stamp(self) -> Path:
-        return self.root.joinpath("build", "toolkit-patches.stamp")
 
     @property
     def game_data(self) -> Path:
@@ -106,11 +92,11 @@ class Paths:
 
     @property
     def eerecomp(self) -> Path:
-        return self.root.joinpath("thirdparty", "ps2-web-recomp", "build", "tools", "eerecomp")
+        return self.root.joinpath("toolkit", "build", "tools", "eerecomp")
 
     @property
     def vurecomp(self) -> Path:
-        return self.root.joinpath("thirdparty", "ps2-web-recomp", "build", "tools", "vurecomp")
+        return self.root.joinpath("toolkit", "build", "tools", "vurecomp")
 
     @property
     def memcard(self) -> Path:

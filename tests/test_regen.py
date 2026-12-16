@@ -60,9 +60,8 @@ class EntriesTest(RegenCase):
         self.write(self.tmp / "e.txt", "0x1C9420\n1c9420\n\n200000\n")
         self.assertEqual(read_entries(self.tmp / "e.txt"), {"1c9420", "200000"})
 
-    def test_seed_entries_merges_port_own_and_existing(self):
-        self.write(self.paths.port_entries, "1c9420\n")
-        self.write(self.paths.own_entries, "200000\n")
+    def test_seed_entries_merges_known_and_existing(self):
+        self.write(self.paths.known_entries, "1c9420\n200000\n")
         self.write(self.paths.entries, "0x300000\n1C9420\n")
         seed_entries(self.paths)
         self.assertEqual(self.paths.entries.read_text().split(), ["1c9420", "200000", "300000"])
@@ -71,17 +70,18 @@ class EntriesTest(RegenCase):
         seed_entries(self.paths)
         self.assertEqual(self.paths.entries.read_text(), "")
 
-    def test_fold_new_entries_keeps_only_what_port_lacks(self):
-        self.write(self.paths.port_entries, "1c9420\n")
-        self.write(self.paths.entries, "1c9420\n300000\n200000\n")
-        self.assertEqual(fold_new_entries(self.paths), 2)
-        self.assertEqual(self.paths.own_entries.read_text().split(), ["200000", "300000"])
+    def test_fold_new_entries_records_every_address_the_game_needed(self):
+        self.write(self.paths.known_entries, "1c9420\n")
+        self.write(self.paths.entries, "1c9420\n0x300000\n200000\n")
+        self.assertEqual(fold_new_entries(self.paths), 3)
+        self.assertEqual(
+            self.paths.known_entries.read_text().split(), ["1c9420", "200000", "300000"]
+        )
 
-    def test_fold_new_entries_with_nothing_new_leaves_an_empty_file(self):
-        self.write(self.paths.port_entries, "1c9420\n")
-        self.write(self.paths.entries, "1c9420\n")
+    def test_fold_new_entries_with_nothing_found_leaves_an_empty_file(self):
+        self.write(self.paths.entries, "")
         self.assertEqual(fold_new_entries(self.paths), 0)
-        self.assertEqual(self.paths.own_entries.read_text(), "")
+        self.assertEqual(self.paths.known_entries.read_text(), "")
 
 
 class IsoLinkTest(RegenCase):
@@ -137,12 +137,12 @@ class ArgvTest(RegenCase):
         argvs = translate_argvs(self.paths, self.iso)
         self.assertEqual(argvs[0][0], str(self.paths.eerecomp))
 
-    def test_translate_uses_entries_port_probes_and_generated_folder(self):
+    def test_translate_uses_entries_probes_and_generated_folder(self):
         self.write(self.paths.elf, "elf")
         self.assertEqual(
             translate_argvs(self.paths, self.iso)[0],
             [str(self.paths.eerecomp), str(self.paths.elf), "--entries", str(self.paths.entries)]
-            + ["--probes", str(self.paths.port_probes), "--out", str(self.paths.generated)],
+            + ["--probes", str(self.paths.probes), "--out", str(self.paths.generated)],
         )
 
     def test_translate_skips_vurecomp_without_programs(self):
@@ -208,12 +208,12 @@ class RunRegenTest(RegenCase):
 
     def test_explore_runs_port_sh_first_then_translates_with_what_it_found(self):
         self.install_tools()
-        self.write(self.paths.port_entries, "1c9420\n")
+        self.write(self.paths.known_entries, "1c9420\n")
         self.regen(explore=True)
         self.assertEqual(self.names(), ["port.sh", "disc.py", "eerecomp", "vurecomp"])
         self.assertEqual(self.paths.entries.read_text().split(), ["1c9420", "200000"])
-        self.assertEqual(self.paths.own_entries.read_text().split(), ["200000"])
-        self.assertIn("endereços que o port não tinha: 1", self.output.getvalue())
+        self.assertEqual(self.paths.known_entries.read_text().split(), ["1c9420", "200000"])
+        self.assertIn("endereços conhecidos: 2", self.output.getvalue())
 
     def test_explore_runs_inside_the_toolkit_with_bash_first_and_limited_jobs(self):
         self.install_tools()
@@ -238,7 +238,7 @@ class RunRegenTest(RegenCase):
 
     def test_image_and_seeds_are_in_place_before_anything_runs(self):
         self.install_tools()
-        self.write(self.paths.port_entries, "1c9420\n")
+        self.write(self.paths.known_entries, "1c9420\n")
         seen = {}
 
         def spy(argv, **kwargs):

@@ -1,0 +1,3 @@
+# Endereços do SLUS_215.98 onde o código gerado chama um hook de src/hooks/ (ps2::set_probe).
+# Um endereço hexadecimal por linha; '#' comenta até o fim da linha. Depois de mudar: ./dwds regen
+1c9420   # sceVu0ViewScreenMatrix (único chamador: 0x1e29b0): widescreen, src/hooks/widescreen.cpp

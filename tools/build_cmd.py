@@ -34,8 +34,7 @@ def run_build(
     paths: Paths, jobs: int, env: Mapping[str, str], run: Callable = subprocess.run
 ) -> None:
     require(paths.generated / "table.cpp", "falta o C++ gerado: rode ./dwds regen --explore")
-    gpu_library = paths.toolkit / "third_party" / "wgpu-native" / "lib" / "libwgpu_native.a"
-    require(gpu_library, "falta preparar o toolkit: rode ./dwds setup")
+    require(paths.gpu_library, "falta preparar o toolkit: rode ./dwds setup")
     if not (paths.game_build / "build.ninja").is_file():
         done = run(configure_argv(paths), env=env)
         if done.returncode != 0:

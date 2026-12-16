@@ -39,13 +39,12 @@ def write_entries(path: Path, entries: set[str]) -> None:
 
 
 def seed_entries(paths: Paths) -> None:
-    seeds = read_entries(paths.port_entries) | read_entries(paths.own_entries)
-    write_entries(paths.entries, seeds | read_entries(paths.entries))
+    write_entries(paths.entries, read_entries(paths.known_entries) | read_entries(paths.entries))
 
 
 def fold_new_entries(paths: Paths) -> int:
-    found = read_entries(paths.entries) - read_entries(paths.port_entries)
-    write_entries(paths.own_entries, found)
+    found = read_entries(paths.entries)
+    write_entries(paths.known_entries, found)
     return len(found)
 
 
@@ -74,7 +73,7 @@ def translate_argvs(paths: Paths, iso: Path) -> list[list[str]]:
         extract = [sys.executable, "-I", str(reader), "extract", str(iso), str(paths.disc_dir)]
         argvs.append([*extract, "SYSTEM.CNF", ELF_NAME])
     translate = [str(paths.eerecomp), str(paths.elf), "--entries", str(paths.entries)]
-    argvs.append([*translate, "--probes", str(paths.port_probes), "--out", str(paths.generated)])
+    argvs.append([*translate, "--probes", str(paths.probes), "--out", str(paths.generated)])
     if any(paths.vu1.glob("*.bin")):
         argvs.append([str(paths.vurecomp), str(paths.vu1), str(paths.generated)])
     return argvs
@@ -122,4 +121,4 @@ def run_regen(
     for argv in translate_argvs(paths, iso):
         run_tool(argv, run)
     found = fold_new_entries(paths)
-    print(f"C++ do jogo gerado em {paths.generated}; endereços que o port não tinha: {found}")
+    print(f"C++ do jogo gerado em {paths.generated}; endereços conhecidos: {found}")

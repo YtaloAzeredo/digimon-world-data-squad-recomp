@@ -1,32 +1,45 @@
 # Avisos de terceiros
 
-Este projeto se apoia no trabalho abaixo. Nenhum desses códigos é copiado
-para este repositório: os dois primeiros entram como submódulos do git e os
-outros dois são baixados ou instalados na máquina de quem compila.
+Este projeto nasceu de dois projetos de código aberto. O código deles que
+usamos está **copiado** neste repositório, com as licenças respeitadas, para
+o projeto ser independente: não há submódulos, e os projetos de origem são só
+referência, nunca alterados. Outras duas bibliotecas são baixadas ou
+instaladas na máquina de quem compila.
 
 ## ps2-web-recomp
 
-- Origem: <https://github.com/snuri00/ps2-web-recomp>
-- Onde fica: `thirdparty/ps2-web-recomp` (submódulo)
+- Origem: <https://github.com/snuri00/ps2-web-recomp>, commit
+  `36006f7001ed00bfb3db56916ec21c93274874c9`.
+- Onde fica: `toolkit/`.
 - Uso: o recompilador (`eerecomp`, `vurecomp`), o runtime e o executável
   nativo.
-- Licença: MIT. Copyright (c) 2026 Samir Nuri. Texto completo em
-  `thirdparty/ps2-web-recomp/LICENSE`.
+- O que mudou em relação ao original e o que ficou de fora:
+  [toolkit/README.md](toolkit/README.md).
+- Licença: MIT. Copyright (c) 2026 Samir Nuri. O texto acompanha a cópia em
+  `toolkit/LICENSE` e está reproduzido no fim deste arquivo.
+- Dentro dele, as tabelas do decodificador de MPEG
+  (`toolkit/runtime/src/ipu/tables.hpp`) foram adaptadas do emulador
+  [Play!](https://github.com/jpd002/Play-), sob a licença BSD de 2 cláusulas.
+  Copyright (c) 2006-2026 Jean-Philip Desjardins. O aviso acompanha a cópia em
+  `toolkit/runtime/src/ipu/NOTICE`.
 
 ## Digimon World Data Squad Recomp (port de referência)
 
-- Origem: <https://github.com/lorransouzaaguiar/Digimon-World-Data-Squad-Recomp>
-- Onde fica: `thirdparty/dwds-port` (submódulo)
-- Uso: o patch do toolkit específico deste jogo, os hooks de widescreen e os
-  endereços (`config/entries.txt` e `config/probes.txt`).
-- Licença: MIT. Copyright (c) 2026 Lorran Aguiar. Texto completo em
-  `thirdparty/dwds-port/LICENSE`.
+- Origem: <https://github.com/lorransouzaaguiar/Digimon-World-Data-Squad-Recomp>,
+  commit `82393874c620f05e05b49152d2e43f3ef3ef7ee9`.
+- Onde fica: o hook de widescreen em `src/hooks/widescreen.cpp`, a lista de
+  endereços com hook em `config/probes.txt` e as mudanças do runtime
+  específicas deste jogo (o arquivo `patches/ps2recomp-dwds.patch` de lá), já
+  incorporadas a 17 arquivos de `toolkit/`, listados em
+  [toolkit/README.md](toolkit/README.md).
+- Licença: MIT. Copyright (c) 2026 Lorran Aguiar. O texto está reproduzido no
+  fim deste arquivo.
 
 ## wgpu-native
 
 - Origem: <https://github.com/gfx-rs/wgpu-native>
-- Onde fica: baixado pelo script do toolkit para
-  `thirdparty/ps2-web-recomp/third_party/wgpu-native`, fora do git.
+- Onde fica: baixado pelo `./dwds setup` para
+  `toolkit/third_party/wgpu-native`, fora do git.
 - Uso: a implementação de WebGPU que desenha o vídeo do console pela GPU
   (Metal no macOS). É ligada estaticamente ao executável.
 - Licença: MIT ou Apache-2.0, à escolha. Os textos acompanham o pacote
@@ -45,3 +58,53 @@ Digimon World Data Squad, seu código, dados, nomes e arte pertencem aos
 respectivos donos. Este é um projeto de fãs, não oficial, sem vínculo com
 Bandai Namco, Toei Animation ou Sony. Nada do jogo está neste repositório, e
 o C++ gerado a partir do seu disco fica só na sua máquina.
+
+## Textos das licenças
+
+### ps2-web-recomp
+
+> MIT License
+>
+> Copyright (c) 2026 Samir Nuri
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
+### Digimon World Data Squad Recomp
+
+> MIT License
+>
+> Copyright (c) 2026 Lorran Aguiar
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.

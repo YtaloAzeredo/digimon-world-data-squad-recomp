@@ -22,7 +22,7 @@ class BuildTest(unittest.TestCase):
 
     def prepare(self):
         self.write(self.paths.generated / "table.cpp")
-        self.write(self.paths.toolkit / "third_party" / "wgpu-native" / "lib" / "libwgpu_native.a")
+        self.write(self.paths.gpu_library)
 
     def never(self, argv, **kwargs):
         self.fail(f"não devia executar {argv}")

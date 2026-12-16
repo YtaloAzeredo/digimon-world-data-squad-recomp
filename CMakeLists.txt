@@ -12,13 +12,13 @@ if(NOT EXISTS "${DWDS_GENERATED}/table.cpp")
     message(FATAL_ERROR "falta o C++ gerado em ${DWDS_GENERATED}: rode ./dwds regen --explore")
 endif()
 
-set(DWDS_TOOLKIT "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/ps2-web-recomp")
-set(DWDS_PORT "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/dwds-port")
+set(DWDS_TOOLKIT "${CMAKE_CURRENT_SOURCE_DIR}/toolkit")
+set(DWDS_HOOKS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/hooks")
 set(PS2_GENERATED "${DWDS_GENERATED}" CACHE PATH "" FORCE)
 add_subdirectory("${DWDS_TOOLKIT}" toolkit EXCLUDE_FROM_ALL)
 
 find_package(SDL2 REQUIRED)
-file(GLOB DWDS_HOOKS CONFIGURE_DEPENDS "${DWDS_PORT}/src/hooks/*.cpp" "${DWDS_PORT}/src/hooks/*.c")
+file(GLOB DWDS_HOOKS CONFIGURE_DEPENDS "${DWDS_HOOKS_DIR}/*.cpp" "${DWDS_HOOKS_DIR}/*.c")
 
 add_executable(dwds_recomp "${DWDS_TOOLKIT}/host/main.cpp" "${DWDS_TOOLKIT}/host/window.cpp" ${DWDS_HOOKS})
 target_include_directories(dwds_recomp PRIVATE "${DWDS_TOOLKIT}/host")

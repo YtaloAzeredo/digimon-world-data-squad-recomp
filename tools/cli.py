@@ -63,16 +63,8 @@ def bash_or_fail() -> str:
     return bash
 
 
-def force_option(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="descarta edições soltas no toolkit (as que ainda não viraram patch) e reaplica tudo",
-    )
-
-
 def setup_command(args: argparse.Namespace, paths: Paths) -> int:
-    setup_cmd.run_setup(paths, os.environ, bash_or_fail(), force=args.force)
+    setup_cmd.run_setup(paths, os.environ, bash_or_fail())
     print("toolkit pronto")
     return 0
 
@@ -164,7 +156,7 @@ def install_command(args: argparse.Namespace, paths: Paths) -> int:
     image = image_from(args, paths)
     print("== 2/4 preparando o toolkit", flush=True)
     bash = bash_or_fail()
-    setup_cmd.run_setup(paths, os.environ, bash, force=False)
+    setup_cmd.run_setup(paths, os.environ, bash)
     print("== 3/4 gerando o C++ do jogo", flush=True)
     regen.run_regen(paths, image, True, [], os.environ, bash)
     print("== 4/4 compilando o jogo", flush=True)
@@ -194,7 +186,7 @@ HELP: dict[str, str] = {
     "doctor": "confere os requisitos da máquina e diz o que falta instalar",
     "verify": "confere, sem escrever nada, se a imagem é o disco suportado",
     "install": "faz tudo de uma vez: verify, setup, regen --explore e build",
-    "setup": "prepara os submódulos, aplica os patches no toolkit e compila as ferramentas dele",
+    "setup": "baixa a wgpu-native e compila as ferramentas do toolkit que vem no projeto",
     "regen": "gera o C++ do jogo em build/ a partir do disco",
     "build": "compila o jogo em build/game, com o paralelismo limitado",
     "run": "executa o jogo numa janela, com o memory card em save_data/",
@@ -204,7 +196,6 @@ HELP: dict[str, str] = {
 OPTIONS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
     "verify": iso_option,
     "install": iso_option,
-    "setup": force_option,
     "regen": regen_options,
     "build": jobs_option,
     "run": run_options,

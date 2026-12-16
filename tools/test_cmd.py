@@ -44,7 +44,7 @@ def run_tests(
     done = run(unit_argv(), cwd=paths.root, env=unit_env)
     if done.returncode != 0:
         return failed("testes do Python", done.returncode)
-    if paths.patch_stamp.is_file():
+    if paths.gpu_library.is_file():
         print("== testes do toolkit", flush=True)
         for argv in toolkit_argvs(paths, jobs):
             done = run(argv, env=dict(env))

@@ -24,20 +24,22 @@ imagem, nem o executável, nem o código gerado a partir dele.
   C++ antes do build, a partir da imagem do seu disco. Um runtime faz o papel
   do resto do console: sistema, som, vídeo, controle e memory card. Não é uma
   cópia perfeita do PS2: é o suficiente para este jogo rodar.
-- **Toolkit.** O recompilador e o runtime vêm do
-  [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp), incluído como
-  submódulo em `thirdparty/ps2-web-recomp`. O vídeo é desenhado pela GPU
-  (Metal no macOS).
-- **Regras do jogo.** O patch do toolkit específico deste jogo, o widescreen
-  e os endereços vêm do
-  [port de referência para Linux e Windows](https://github.com/lorransouzaaguiar/Digimon-World-Data-Squad-Recomp),
-  incluído como submódulo em `thirdparty/dwds-port`.
-- **O que é deste repositório.** A linha de comando `dwds`, o build para
-  macOS (`CMakeLists.txt`), as correções do toolkit para macOS (em
-  `patches/toolkit/`) e os testes.
+- **Toolkit.** O recompilador e o runtime ficam em `toolkit/`. O vídeo é
+  desenhado pela GPU (Metal no macOS).
+- **Regras do jogo.** O hook de widescreen fica em `src/hooks/` e os
+  endereços em `config/`.
+- **Linha de comando.** O `dwds` (em `tools/`) confere o disco, prepara,
+  gera, compila, roda e testa. O build do jogo para macOS é o
+  `CMakeLists.txt` da raiz.
 
-Os dois submódulos ficam fixados em commits conhecidos. Toda mudança no
-toolkit existe como arquivo de patch, nunca como edição solta na árvore dele.
+**O projeto é independente.** Tudo o que ele precisa está neste repositório:
+não há submódulos nem dependência de outro repositório continuar no ar. O
+toolkit e as regras do jogo nasceram como cópias de dois projetos de código
+aberto, que seguem sendo só referência e nunca são alterados por aqui. A
+origem, as licenças e o que mudou em relação a eles estão em
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) e em
+[toolkit/README.md](toolkit/README.md). De fora vêm apenas duas bibliotecas:
+a `wgpu-native`, baixada pelo `setup`, e a SDL2, instalada pelo Homebrew.
 
 Tudo o que é gerado na sua máquina vai para pastas fora do git:
 
@@ -46,6 +48,8 @@ Tudo o que é gerado na sua máquina vai para pastas fora do git:
 | `build/game-data/` | link para a sua imagem, executável extraído do disco, endereços e programas de VU1 anotados |
 | `build/generated/` | C++ gerado a partir do jogo |
 | `build/game/` | o executável `dwds_recomp` |
+| `toolkit/build/` | as ferramentas do toolkit (`eerecomp`, `vurecomp`) e o build usado pela exploração |
+| `toolkit/third_party/wgpu-native/` | a biblioteca de GPU baixada pelo `setup` |
 | `build/smoke/` | log e quadros da checagem sem janela |
 | `build/last-run.log` | log da última execução com janela |
 | `build/runs/` | logs das execuções anteriores, um por execução |
@@ -111,7 +115,7 @@ de ambiente `DWDS_ISO` ou pelo arquivo `.env` na raiz do projeto.
 ### Instalação
 
 ```sh
-git clone <url-deste-repositório>
+git clone https://github.com/YtaloAzeredo/digimon-world-data-squad-recomp.git
 cd digimon-world-data-squad-recomp
 cp .env.example .env
 ```
@@ -125,13 +129,9 @@ fora do git. Depois:
 ./dwds install
 ```
 
-O `install` confere o disco, baixa os submódulos, aplica os patches no
-toolkit, compila as ferramentas dele, gera o C++ do jogo e compila o
-executável. Leva alguns minutos e precisa de internet na primeira vez (os
-submódulos e a biblioteca de GPU `wgpu-native` são baixados).
-
-Não clone com `--recursive`: o submódulo interno do port de referência não é
-usado.
+O `install` confere o disco, baixa a biblioteca de GPU `wgpu-native`, compila
+as ferramentas do toolkit, gera o C++ do jogo e compila o executável. Leva
+alguns minutos e precisa de internet na primeira vez, só para a `wgpu-native`.
 
 ### Jogar
 
@@ -192,7 +192,7 @@ só endereços, nenhum byte do jogo).
 | `./dwds doctor` | confere os requisitos da máquina e diz o que falta instalar |
 | `./dwds verify [--iso CAMINHO]` | confere, sem escrever nada, se a imagem é o disco suportado |
 | `./dwds install [--iso CAMINHO]` | `verify`, `setup`, `regen --explore` e `build`, nessa ordem; para no primeiro erro |
-| `./dwds setup [--force]` | baixa os submódulos nos commits fixados, aplica os patches no toolkit e compila as ferramentas dele; `--force` descarta edições soltas no toolkit e reaplica tudo |
+| `./dwds setup` | baixa a `wgpu-native` (só na primeira vez) e compila as ferramentas do toolkit |
 | `./dwds regen [--iso CAMINHO] [--explore] [-- ARGUMENTOS]` | gera o C++ do jogo em `build/generated/`; com `--explore`, roda antes o jogo sem janela para anotar os programas de VU1 e os endereços (os argumentos depois de `--` vão para o `port.sh` do toolkit) |
 | `./dwds build [--jobs N]` | compila o jogo em `build/game/`; o paralelismo padrão sai dos núcleos e da memória da máquina |
 | `./dwds run [opções]` | executa o jogo numa janela (ver acima) |
@@ -216,50 +216,30 @@ ruff check . && ruff format --check .      # lint e formatação
 ./dwds test                                # tudo: Python, toolkit e smoke
 ```
 
-**Mudar o toolkit.** Edite dentro de `thirdparty/ps2-web-recomp/`, teste e
-exporte só a sua mudança para um arquivo de patch:
+**Mudar o toolkit.** O código em `toolkit/` é do projeto: edite direto, como
+qualquer outro arquivo, e confira com `./dwds test`, que roda os testes
+sintéticos dele (`toolkit/tests/`) e o smoke. Depois de mudar o runtime ou o
+recompilador:
 
 ```sh
-git -C thirdparty/ps2-web-recomp add -N .
-git -C thirdparty/ps2-web-recomp diff > patches/toolkit/NNNN-descricao.patch
-./dwds setup --force
+./dwds setup && ./dwds regen && ./dwds build && ./dwds test
 ```
 
-O `setup` aplica, em ordem, o patch do port de referência e depois os
-arquivos de `patches/toolkit/`. Sem `--force`, ele se recusa a mexer numa
-árvore com edição que ainda não virou patch, e diz quais arquivos estão no
-caminho. O registro do que foi aplicado fica em `build/`: se essa pasta for
-apagada, o `setup` não tem como saber o que é seu e também pede `--force`.
-Com `--force`, tudo o que não está nos arquivos de patch é descartado.
-
-**Atualizar os commits fixados.** Os dois submódulos sobem juntos: o `setup`
-confere que o port de referência fixa o mesmo commit do toolkit que este
-repositório.
-
-```sh
-git -C thirdparty/dwds-port fetch origin
-git -C thirdparty/dwds-port checkout <commit-do-port>
-git -C thirdparty/dwds-port ls-tree HEAD ps2recomp   # commit do toolkit que ele fixa
-git -C thirdparty/ps2-web-recomp fetch origin
-git -C thirdparty/ps2-web-recomp reset --hard <commit-do-toolkit>
-git add thirdparty/dwds-port thirdparty/ps2-web-recomp
-./dwds setup
-./dwds regen --explore && ./dwds build && ./dwds test
-```
-
-O `reset --hard` descarta os patches aplicados na árvore do toolkit (eles
-continuam nos arquivos de patch) e o `setup` reaplica a série no commit novo.
-Se um patch não aplicar mais, o `setup` diz qual.
+**Projetos de origem.** O `ps2-web-recomp` e o port de referência são só
+leitura: servem para consulta e comparação, nunca para edição. Se um dia valer
+trazer uma novidade de lá, ela é copiada para cá e adaptada, e a origem é
+anotada em [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Créditos
 
-- [snuri00/ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp): o
-  recompilador e o runtime.
-- [lorransouzaaguiar/Digimon-World-Data-Squad-Recomp](https://github.com/lorransouzaaguiar/Digimon-World-Data-Squad-Recomp):
-  o port deste jogo para Linux e Windows, de onde vêm o patch, os hooks e os
+- [snuri00/ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp), de
+  Samir Nuri: o recompilador e o runtime de onde `toolkit/` foi copiado.
+- [lorransouzaaguiar/Digimon-World-Data-Squad-Recomp](https://github.com/lorransouzaaguiar/Digimon-World-Data-Squad-Recomp),
+  de Lorran Aguiar: o port deste jogo para Linux e Windows, de onde vieram as
+  mudanças do runtime específicas do jogo, o hook de widescreen e os
   endereços.
 
-Os detalhes e as licenças estão em
+Os commits de origem e as licenças estão em
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Aviso legal
@@ -270,6 +250,8 @@ pertencem aos respectivos donos.
 
 ## Licença
 
-O código deste repositório está sob a [licença MIT](LICENSE). Ela não cobre o
+O código deste repositório está sob a [licença MIT](LICENSE); as partes
+copiadas mantêm os avisos de seus autores, listados em
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). A licença não cobre o
 jogo: o C++ gerado a partir do seu disco fica na sua máquina e não deve ser
 redistribuído.

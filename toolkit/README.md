@@ -1,0 +1,68 @@
+# Toolkit
+
+O recompilador (`recomp/`), o runtime que faz o papel do console
+(`runtime/`), o executável nativo (`host/`) e os scripts que geram e compilam
+o jogo (`scripts/`). É código deste projeto: pode ser editado direto, com
+teste.
+
+## Origem
+
+Copiado do [ps2-web-recomp](https://github.com/snuri00/ps2-web-recomp), de
+Samir Nuri, no commit `36006f7001ed00bfb3db56916ec21c93274874c9`, sob a
+licença MIT (`LICENSE`, nesta pasta). O projeto original é só referência:
+nada é alterado nele, e este projeto não depende de ele continuar no ar.
+
+## O que mudou em relação ao original
+
+1. **Mudanças específicas do jogo**, vindas do
+   [port de referência](https://github.com/lorransouzaaguiar/Digimon-World-Data-Squad-Recomp)
+   (commit `82393874c620f05e05b49152d2e43f3ef3ef7ee9`, arquivo
+   `patches/ps2recomp-dwds.patch`), de Lorran Aguiar, sob a licença MIT.
+   Tocam 17 arquivos: `CMakeLists.txt`, `host/main.cpp`, `host/window.cpp`,
+   `runtime/include/ps2/generated.hpp`, `runtime/include/ps2/gs_filter.hpp`
+   (novo), `runtime/include/ps2/system.hpp`, `runtime/include/ps2/video.hpp`,
+   `runtime/src/dispatch.cpp`, `runtime/src/gs/gif.cpp`,
+   `runtime/src/gs/gpu/gpu.cpp`, `runtime/src/gs/gpu/gpu.hpp`,
+   `runtime/src/gs/gs.cpp`, `runtime/src/gs/gs.hpp`,
+   `runtime/src/gs/queue.cpp`, `runtime/src/iop/libs.cpp`,
+   `runtime/src/iop/spu2.cpp` e `runtime/src/system.cpp`.
+2. **Paralelismo do build da exploração.** `scripts/port.sh` respeita a
+   variável `PS2_NINJA_JOBS`, para o build não esgotar a memória.
+3. **Correção de macOS.** Em `runtime/src/gs/queue.cpp`, quem enfileira um
+   comando do GS acorda a thread de desenho. O teste é
+   `tests/render_queue_wake_test.cpp` (novo), registrado no `CMakeLists.txt`.
+4. **Teste de estado.** `tests/gt3_state_test.cpp` segue a versão 8 do
+   formato de estado, a que o runtime grava.
+
+A causa de cada mudança nossa está em `docs/STATUS.md`, na raiz do projeto.
+
+## O que ficou de fora
+
+A pasta `docs/` do original (um vídeo de demonstração e notas de outros
+jogos) e o README dele, trocado por este.
+
+## O que veio e este projeto não usa
+
+O build para navegador (`host/web.cpp`, `web/`, `scripts/build_web.sh`,
+`scripts/serve.py` e os trechos de Emscripten) e os scripts feitos para
+outros jogos. Ficaram como vieram, para a cópia poder ser comparada arquivo a
+arquivo com o original.
+
+## O que é gerado aqui dentro
+
+Tudo fora do git, pelo `.gitignore` desta pasta:
+
+| Pasta | O que guarda |
+|---|---|
+| `build/tools/` | `eerecomp` e `vurecomp`, compilados pelo `./dwds setup` |
+| `build/native-dwds/` | o build que a exploração (`./dwds regen --explore`) usa |
+| `third_party/wgpu-native/` | a biblioteca de GPU baixada pelo `./dwds setup` |
+| `games/dwds`, `generated/dwds` | links para `build/game-data/` e `build/generated/`, na raiz do projeto |
+
+## Testes
+
+`./dwds test`, na raiz do projeto, compila e roda os testes sintéticos desta
+pasta (`tests/*_test.cpp` e `tests/gt3_core_test.py`), que não precisam de
+dado nenhum do jogo. Os três scripts de regressão do recompilador
+(`tests/analysis_tailcall.py`, `tests/elf_bss.py` e
+`tests/codegen_fallthrough.py`) rodam à mão, como explica `tests/README.md`.

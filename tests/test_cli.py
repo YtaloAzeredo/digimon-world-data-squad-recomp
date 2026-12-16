@@ -140,23 +140,22 @@ class SetupCommandTest(CliCase):
         self.assertEqual(code, 1)
         self.assertIn("dwds doctor", err)
 
-    def test_force_flag_reaches_the_setup(self):
+    def test_setup_prepares_the_toolkit_with_the_bash_found(self):
         with (
             mock.patch.object(machine, "find_bash", return_value="/x/bash"),
             mock.patch.object(setup_cmd, "run_setup") as run_setup,
         ):
-            code, _, _ = self.run_main(["setup", "--force"])
+            code, out, _ = self.run_main(["setup"])
         self.assertEqual(code, 0)
         self.assertEqual(run_setup.call_args.args[2], "/x/bash")
-        self.assertTrue(run_setup.call_args.kwargs["force"])
+        self.assertEqual(run_setup.call_args.kwargs, {})
+        self.assertIn("toolkit pronto", out)
 
-    def test_setup_without_force_does_not_force(self):
-        with (
-            mock.patch.object(machine, "find_bash", return_value="/x/bash"),
-            mock.patch.object(setup_cmd, "run_setup") as run_setup,
-        ):
-            self.run_main(["setup"])
-        self.assertFalse(run_setup.call_args.kwargs["force"])
+    def test_setup_has_no_force_option_now_that_there_are_no_patches_to_reapply(self):
+        with mock.patch.object(setup_cmd, "run_setup") as run_setup:
+            code, _, _ = self.run_main(["setup", "--force"])
+        self.assertEqual(code, 2)
+        run_setup.assert_not_called()
 
 
 class RegenCommandTest(CliCase):
