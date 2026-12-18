@@ -380,6 +380,18 @@ Ela já pegou três coisas:
 navegador e liberado em Ajustes, conseguiu rodar o compilador de dentro dele no
 macOS 26.5.1.
 
+**A versão 0.1.0 publicada não abre.** Baixada do GitHub pelo dono em
+2026-12-18, ela mostra "is damaged and can't be opened", sem a opção "Abrir
+Mesmo Assim". A assinatura estava inválida dentro do `.dmg`: o arquivo
+`Licença do projeto.txt` era assinado com o "ç" numa forma (NFC), e o `.dmg`,
+que usa HFS+, regrava o nome na outra (NFD). Para o macOS o arquivo assinado
+sumiu e apareceu outro. Nada pegou isso porque a assinatura só era conferida na
+pasta local, antes de gerar o `.dmg`, e porque o Gatekeeper só confere o que vem
+da internet. O arquivo virou `dwds-recomp.txt`, e o `./dwds app` passou a montar
+o `.dmg` e conferir a assinatura lá dentro; com o nome antigo ele falha com o
+mesmo erro do macOS. A assinatura do `.dmg` novo confere. O app novo baixado
+pelo navegador ainda **não foi conferido**.
+
 **Mudança que vale também para o `./dwds run`.** O código do jogo é registrado
 antes de abrir a janela, para um dado danificado não piscar uma janela vazia.
 

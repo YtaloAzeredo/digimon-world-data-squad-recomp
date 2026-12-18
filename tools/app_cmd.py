@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -120,6 +121,18 @@ def read_me() -> str:
     return READ_ME.format(name=APP_NAME, version=APP_VERSION, minimum=MACOS_MINIMUM)
 
 
+@contextmanager
+def mounted(image: Path, volume: Path, env: Mapping[str, str], run: Callable) -> Iterator[Path]:
+    argv = ["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen"]
+    done = run([*argv, "-mountpoint", str(volume), str(image)], env=dict(env))
+    if done.returncode != 0:
+        raise AppError(f"o .dmg não abriu (código {done.returncode}): {image}")
+    try:
+        yield volume / f"{APP_NAME}.app" / "Contents"
+    finally:
+        run(["hdiutil", "detach", "-quiet", str(volume)], env=dict(env))
+
+
 @dataclass(frozen=True)
 class Packager:
     paths: Paths
@@ -195,7 +208,7 @@ class Packager:
         folder.mkdir(parents=True)
         toolkit = self.paths.toolkit
         texts = {
-            "Licença do projeto.txt": self.paths.root / "LICENSE",
+            "dwds-recomp.txt": self.paths.root / "LICENSE",
             "Avisos de terceiros.md": self.paths.root / "THIRD-PARTY-NOTICES.md",
             "ps2-web-recomp.txt": toolkit / "LICENSE",
             "Play.txt": toolkit / "runtime" / "src" / "ipu" / "NOTICE",
@@ -262,7 +275,19 @@ class Packager:
         argv = ["hdiutil", "create", "-ov", "-quiet", "-format", "ULMO", "-fs", "HFS+"]
         argv += ["-volname", APP_NAME, "-srcfolder", str(package_folder(self.paths))]
         self.step("o .dmg não foi gerado", [*argv, str(partial)])
+        try:
+            self.verify_image(partial)
+        except AppError:
+            partial.unlink(missing_ok=True)
+            raise
         return partial.rename(target)
+
+    def verify_image(self, image: Path) -> None:
+        volume = self.paths.app_build / "volume"
+        volume.mkdir(parents=True, exist_ok=True)
+        with mounted(image, volume, self.env, self.run) as contents:
+            verify = ["codesign", "--verify", "--deep", "--strict", str(contents.parent)]
+            self.step("a assinatura do app não confere dentro do .dmg", verify)
 
 
 def run_app(

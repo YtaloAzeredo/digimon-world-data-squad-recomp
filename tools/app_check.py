@@ -3,28 +3,15 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from tools.app_cmd import GAME, LAUNCHER, AppError, disk_image
+from tools.app_cmd import GAME, LAUNCHER, AppError, disk_image, mounted
 from tools.conversion import files_under
 from tools.disc import ELF_NAME
 from tools.identity import APP_NAME
 from tools.paths import Paths
 from tools.smoke import evaluate, frame_hashes, script_argv
-
-
-@contextmanager
-def mounted(image: Path, volume: Path, env: Mapping[str, str], run: Callable) -> Iterator[Path]:
-    argv = ["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen"]
-    done = run([*argv, "-mountpoint", str(volume), str(image)], env=dict(env))
-    if done.returncode != 0:
-        raise AppError(f"o .dmg não abriu (código {done.returncode}): {image}")
-    try:
-        yield volume / f"{APP_NAME}.app" / "Contents"
-    finally:
-        run(["hdiutil", "detach", "-quiet", str(volume)], env=dict(env))
 
 
 def convert(

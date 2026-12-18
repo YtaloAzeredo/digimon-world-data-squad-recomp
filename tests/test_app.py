@@ -27,6 +27,7 @@ class AppCase(unittest.TestCase):
         self.app = self.paths.app_build / "package" / f"{APP_NAME}.app"
         self.calls = []
         self.codes = {}
+        self.damaged_in_image = False
         self.minimum = "13.3"
         self.library = "/usr/lib/libSystem.B.dylib"
         self.program = b"programa"
@@ -64,6 +65,8 @@ class AppCase(unittest.TestCase):
             step = f"{step} {next(word for word in argv[1:] if word not in ('--force',))}"
         self.calls.append((step, argv, options))
         code = self.codes.get(step, 0)
+        if step == "codesign --verify" and "volume" in argv[-1] and self.damaged_in_image:
+            code = 1
         output = ""
         if code == 0:
             output = self.effect(step, argv) or ""
@@ -104,7 +107,10 @@ class PackageTest(AppCase):
         image = self.build()
         self.assertEqual(image, disk_image(self.paths))
         self.assertTrue(image.is_file())
-        self.assertEqual(self.steps()[-1], "hdiutil create")
+        self.assertEqual(
+            self.steps()[-4:],
+            ["hdiutil create", "hdiutil attach", "codesign --verify", "hdiutil detach"],
+        )
         contents = self.app / "Contents"
         for name in (
             "Info.plist",
@@ -144,7 +150,7 @@ class PackageTest(AppCase):
                 [
                     "Avisos de terceiros.md",
                     "LLVM.txt",
-                    "Licença do projeto.txt",
+                    "dwds-recomp.txt",
                     "Play.txt",
                     "SDL2.txt",
                     "ps2-web-recomp.txt",
@@ -152,6 +158,23 @@ class PackageTest(AppCase):
                 ]
             ),
         )
+
+    def test_names_inside_the_app_are_the_same_in_every_file_system(self):
+        self.build()
+        names = [file.relative_to(self.app).as_posix() for file in self.app.rglob("*")]
+        self.assertGreater(len(names), 20)
+        self.assertEqual([name for name in names if not name.isascii()], [])
+
+    def test_signature_is_verified_again_inside_the_image(self):
+        self.build()
+        attach, detach = self.argvs("hdiutil attach")[0], self.argvs("hdiutil detach")[0]
+        volume = attach[attach.index("-mountpoint") + 1]
+        self.assertIn("-readonly", attach)
+        self.assertIn("-nobrowse", attach)
+        self.assertEqual(attach[-1], str(disk_image(self.paths).with_name("parcial.dmg")))
+        self.assertEqual(detach[-1], volume)
+        verify = self.argvs("codesign --verify")[-1]
+        self.assertEqual(verify[1:], ["--verify", "--deep", "--strict", f"{volume}/{APP_NAME}.app"])
 
     def test_everything_is_signed_from_the_inside_out_and_verified(self):
         self.build()
@@ -171,7 +194,7 @@ class PackageTest(AppCase):
                 )
             ),
         )
-        (verify,) = self.argvs("codesign --verify")
+        verify = self.argvs("codesign --verify")[0]
         self.assertEqual(verify[-3:], ["--deep", "--strict", str(self.app)])
 
     def test_game_program_is_built_apart_without_the_converted_code(self):
@@ -241,6 +264,20 @@ class RefusalTest(AppCase):
                 self.calls.clear()
                 self.codes = {step: 1}
                 self.refused(message)
+
+    def test_signature_that_breaks_inside_the_image_stops_it(self):
+        self.damaged_in_image = True
+        with self.assertRaisesRegex(AppError, "dentro do .dmg"):
+            self.build()
+        self.assertEqual(self.steps()[-1], "hdiutil detach")
+        self.assertEqual(list(self.paths.app_build.glob("*.dmg")), [])
+
+    def test_image_that_does_not_open_stops_it(self):
+        self.codes = {"hdiutil attach": 1}
+        with self.assertRaisesRegex(AppError, "não abriu"):
+            self.build()
+        self.assertNotIn("codesign --verify", self.steps()[-2:])
+        self.assertEqual(list(self.paths.app_build.glob("*.dmg")), [])
 
     def test_image_that_fails_leaves_nothing_behind(self):
         self.codes = {"hdiutil create": 1}

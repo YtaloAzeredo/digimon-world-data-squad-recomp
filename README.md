@@ -366,11 +366,14 @@ bytes ou mais do executável do disco, e também caminhos locais da máquina,
 dependências de fora do sistema e programas que peçam um macOS mais novo que o
 13.3. Se achar qualquer um, o `.dmg` não é gerado. A comparação com o
 executável do disco só acontece se ele estiver em `build/` (`./dwds regen
---explore`); sem ele, o comando avisa que pulou essa parte.
+--explore`); sem ele, o comando avisa que pulou essa parte. No fim, o comando
+abre o `.dmg` gerado e confere a assinatura do app lá dentro, que é o que o
+macOS faz com quem baixa.
 
-O nome e a versão do app ficam em `tools/app_cmd.py`. Com a imagem do disco
-configurada, o `./dwds test` abre o `.dmg` gerado, processa os dados por ele e
-confere que os quadros do jogo são os mesmos do `smoke`, sem janela.
+A versão do app fica em `tools/app_cmd.py` e o nome em `tools/identity.py`.
+Com a imagem do disco configurada, o `./dwds test` abre o `.dmg` gerado,
+processa os dados por ele e confere que os quadros do jogo são os mesmos do
+`smoke`, sem janela.
 
 O app converte os programas de VU1 listados em `config/vu1-programs.txt`
 (endereços e hashes, nenhum byte do jogo).

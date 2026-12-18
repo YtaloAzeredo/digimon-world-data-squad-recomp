@@ -68,6 +68,9 @@ testes do Python que precisam do disco e o `smoke` são pulados e avisam.
 - Não edite o código gerado à mão.
 - O app não leva nada do jogo: `tools/app_audit.py` confere o pacote e impede
   o `.dmg`. Não afrouxe essa conferência para fazer um pacote passar.
+- Nome de arquivo dentro do app só com letras sem acento, números e
+  pontuação simples: o `.dmg` regrava nomes acentuados de outro jeito, e a
+  assinatura deixa de valer para quem baixa.
 - Regras repetidas em Swift e em Python (preferências, conferência do disco,
   argumentos do jogo) mudam nos dois lados;
   `tests/test_app_launcher_real.py` compara as duas versões.
