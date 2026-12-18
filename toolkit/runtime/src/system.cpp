@@ -533,6 +533,7 @@ int run() {
         if (c.budget <= 0) refill(c);
         dispatch(c, 0, 0);
     }
+    iop::sio2::close_cards();
     kernel::dump();
     iop::dump();
     sif::dump();

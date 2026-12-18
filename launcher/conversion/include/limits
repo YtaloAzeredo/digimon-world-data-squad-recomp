@@ -1,0 +1,10 @@
+#pragma once
+
+#include <type_traits>
+
+namespace std {
+template <class T> struct numeric_limits {
+    static constexpr T max() { return is_signed_v<T> ? T((1ull << (sizeof(T) * 8 - 1)) - 1) : T(~0ull); }
+    static constexpr T min() { return is_signed_v<T> ? T(1ull << (sizeof(T) * 8 - 1)) : T(0); }
+};
+}

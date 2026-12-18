@@ -11,6 +11,7 @@ from tools.errors import DwdsError
 from tools.paths import Paths
 from tools.run_cmd import (
     ASPECTS,
+    CARD_BYTES,
     DEFAULT_ASPECT,
     DEFAULT_RES,
     SCALES,
@@ -42,7 +43,7 @@ class RunCase(unittest.TestCase):
         self.addCleanup(holder.cleanup)
         self.tmp = Path(holder.name).resolve()
         self.paths = Paths(self.tmp / "project")
-        self.iso = self.tmp / "Digimon World - Data Squad.iso"
+        self.iso = self.tmp / "Jogo de PS2 - Disco 1.iso"
         self.iso.write_bytes(b"x")
 
 
@@ -72,8 +73,9 @@ class SettingsTest(RunCase):
         )
         self.assertEqual(env["PS2_QUIT_KEYS"], "ctrl+q")
         self.assertEqual(env["PS2_QUIT_PAD"], "select+start")
+        self.assertEqual(env["PS2_HELP_KEY"], "tab")
         self.assertEqual(env["PS2_STATE_DIR"], str(self.paths.states))
-        self.assertEqual(env["PS2_WINDOW_TITLE"], "Digimon World Data Squad - Recomp")
+        self.assertEqual(env["PS2_WINDOW_TITLE"], "DWDS Recomp")
         self.assertEqual(env["PS2_TITLE_STATS"], "1")
 
     def test_env_for_720_lines(self):
@@ -223,6 +225,25 @@ class RunGameTest(RunCase):
         self.assertEqual(kwargs["env"]["PS2_VOLUME"], "100")
         self.assertTrue(self.learning_ready)
         self.assertTrue(self.states_ready)
+
+    def test_card_of_another_size_stops_before_the_game(self):
+        self.install()
+        self.paths.memcard.parent.mkdir(parents=True, exist_ok=True)
+        for size, accepted in ((16, False), (2 * CARD_BYTES, False), (0, True), (CARD_BYTES, True)):
+            with self.subTest(size=size):
+                self.paths.memcard.write_bytes(bytes(size))
+                if accepted:
+                    self.assertEqual(self.play(), 0)
+                else:
+                    with self.assertRaisesRegex(DwdsError, "8 MB"):
+                        self.play(runner=self.never)
+                self.assertEqual(self.paths.memcard.stat().st_size, size)
+
+    def test_report_tells_when_the_last_save_was_not_written(self):
+        self.install()
+        self.log = "[ee] halted: window closed\n[mc] not saved: /x/dwds.ps2\n"
+        self.play()
+        self.assertIn("o último save não foi gravado", self.output.getvalue())
 
     def test_chosen_volume_reaches_the_game(self):
         self.install()

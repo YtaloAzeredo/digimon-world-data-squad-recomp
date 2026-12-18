@@ -46,6 +46,23 @@ nada é alterado nele, e este projeto não depende de ele continuar no ar.
    `tests/gpu_pages_test.cpp`, `tests/gpu_programs_test.cpp` e
    `tests/gpu_sequences_test.cpp` (novos), registrados no `CMakeLists.txt` e
    pulados quando a máquina não tem placa de vídeo.
+7. **Código do jogo numa biblioteca à parte**, para o app.
+   `host/game_library.cpp` (novo) carrega a biblioteca indicada por
+   `PS2_GAME_LIB`, e `host/main.cpp` registra o código antes de abrir a janela.
+   O teste é `tests/game_library_test.py` (novo).
+8. **Programas de VU1 por lista.** `recomp/vurecomp.cpp` ganhou `--describe` e
+   `--programs`, que trocam os arquivos gravados por endereços e hashes. O
+   teste é `tests/vu_programs_test.py` (novo).
+9. **Memory card.** `runtime/src/iop/sio2.cpp` e `runtime/src/system.cpp`:
+   uma gravação que falha não estraga mais o cartão, o que está pendente é
+   gravado ao fechar, e cartão de outro tamanho é recusado. O teste é
+   `tests/memory_card_test.cpp` (novo).
+10. **Lista de controles durante o jogo.** `host/controls.cpp` (novo) guarda os
+    nomes dos controles, as teclas padrão e a leitura do `PS2_KEYMAP`, que
+    saíram de `host/window.cpp`. A tecla indicada por `PS2_HELP_KEY` mostra e
+    esconde um painel por cima da janela, feito em `host/controls_panel.mm`
+    (novo, só macOS). Os testes são `tests/controls_test.cpp` e
+    `tests/controls_panel_test.mm` (novos).
 
 A causa de cada mudança nossa está em `docs/STATUS.md`, na raiz do projeto.
 

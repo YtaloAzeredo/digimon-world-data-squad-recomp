@@ -1,0 +1,9 @@
+#pragma once
+
+#include <cstdint>
+
+namespace std {
+inline void *memcpy(void *to, const void *from, size_t count) { return __builtin_memcpy(to, from, count); }
+inline void *memset(void *to, int value, size_t count) { return __builtin_memset(to, value, count); }
+inline int memcmp(const void *a, const void *b, size_t count) { return __builtin_memcmp(a, b, count); }
+}

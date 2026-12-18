@@ -12,7 +12,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
+#include <system_error>
 #include <vector>
 
 namespace ps2::iop::sio2 {
@@ -46,6 +48,7 @@ struct Dma {
 
 constexpr std::uint32_t kPageBytes = 528, kPages = 0x4000, kBlockPages = 16;
 constexpr std::size_t kCardBytes = static_cast<std::size_t>(kPageBytes) * kPages;
+constexpr std::uint32_t kQuietFrames = 50, kQuietFramesAtClose = 10;
 
 struct Card {
     bool present = false;
@@ -53,6 +56,7 @@ struct Card {
     std::size_t address = 0;
     std::uint8_t term = 0x55;
     bool dirty = false;
+    bool failed = false;
     std::uint32_t quiet = 0;
 };
 
@@ -174,11 +178,45 @@ std::uint8_t xor_of(const std::uint8_t *p, std::size_t n) {
 
 void load_card() {
     if (g_card.present || g_options.memcard_path.empty()) return;
+    std::error_code missing;
+    const std::uintmax_t size = std::filesystem::file_size(g_options.memcard_path, missing);
+    if (!missing && size != 0 && size != kCardBytes) {
+        std::fprintf(stderr, "[mc] refused %s: %ju bytes, and only 8 MB cards of %zu bytes work\n", g_options.memcard_path.c_str(), size, kCardBytes);
+        return;
+    }
     g_card.data.assign(kCardBytes, 0xFF);
     std::ifstream in(g_options.memcard_path, std::ios::binary);
     if (in) in.read(reinterpret_cast<char *>(g_card.data.data()), static_cast<std::streamsize>(kCardBytes));
     g_card.present = true;
     std::fprintf(stderr, "[mc] card in slot 1: %s%s\n", g_options.memcard_path.c_str(), in ? "" : " (new, unformatted)");
+}
+
+bool replace_file(const std::filesystem::path &path, const std::vector<std::uint8_t> &data) {
+    std::error_code error;
+    std::filesystem::path target = std::filesystem::weakly_canonical(path, error);
+    if (error) target = path;
+    std::filesystem::path partial = target;
+    partial += ".part";
+    std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+    if (out) out.write(reinterpret_cast<const char *>(data.data()), static_cast<std::streamsize>(data.size()));
+    out.close();
+    if (out) {
+        std::filesystem::rename(partial, target, error);
+        if (!error) return true;
+    }
+    std::filesystem::remove(partial, error);
+    return false;
+}
+
+void write_card(Card &c) {
+    c.quiet = 0;
+    if (!replace_file(g_options.memcard_path, c.data)) {
+        if (!c.failed) std::fprintf(stderr, "[mc] cannot write %s; trying again\n", g_options.memcard_path.c_str());
+        c.failed = true;
+        return;
+    }
+    c.dirty = c.failed = false;
+    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
 }
 
 void memory_card(std::size_t at, std::uint32_t out_size) {
@@ -332,16 +370,14 @@ void reset() {
 
 void flush_cards() {
     Card &c = g_card;
-    if (!c.dirty || ++c.quiet < 50) return;
-    c.dirty = false;
-    std::ofstream out(g_options.memcard_path, std::ios::binary | std::ios::trunc);
-    if (out) out.write(reinterpret_cast<const char *>(c.data.data()), static_cast<std::streamsize>(c.data.size()));
-    if (!out) {
-        std::fprintf(stderr, "[mc] cannot write %s\n", g_options.memcard_path.c_str());
-        return;
-    }
-    out.close();
-    if (g_options.on_memcard_saved) g_options.on_memcard_saved();
+    if (!c.dirty || ++c.quiet < kQuietFrames) return;
+    write_card(c);
+}
+
+void close_cards() {
+    Card &c = g_card;
+    if (c.dirty && (c.failed || c.quiet >= kQuietFramesAtClose)) write_card(c);
+    if (c.dirty) std::fprintf(stderr, "[mc] not saved: %s\n", g_options.memcard_path.c_str());
 }
 
 std::uint32_t read(std::uint32_t a) {

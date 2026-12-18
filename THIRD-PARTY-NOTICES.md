@@ -3,8 +3,10 @@
 Este projeto nasceu de dois projetos de código aberto. O código deles que
 usamos está **copiado** neste repositório, com as licenças respeitadas, para
 o projeto ser independente: não há submódulos, e os projetos de origem são só
-referência, nunca alterados. Outras duas bibliotecas são baixadas ou
-instaladas na máquina de quem compila.
+referência, nunca alterados. As outras partes são baixadas ou instaladas na
+máquina de quem compila. O app para macOS leva a SDL2, a `wgpu-native` e o
+LLVM dentro dele, com o texto de cada licença em `Contents/Resources/licenses`
+(menu do app, "Licenças").
 
 ## ps2-web-recomp
 
@@ -42,15 +44,27 @@ instaladas na máquina de quem compila.
   `toolkit/third_party/wgpu-native`, fora do git.
 - Uso: a implementação de WebGPU que desenha o vídeo do console pela GPU
   (Metal no macOS). É ligada estaticamente ao executável.
-- Licença: MIT ou Apache-2.0, à escolha. Os textos acompanham o pacote
-  baixado.
+- Licença: MIT ou Apache-2.0, à escolha. O pacote baixado não traz os textos:
+  eles estão em [launcher/licenses/wgpu-native.txt](launcher/licenses/wgpu-native.txt),
+  junto com os das partes em Rust que a biblioteca embute.
 
 ## SDL2
 
 - Origem: <https://www.libsdl.org>
-- Onde fica: instalada no sistema (por exemplo, pelo Homebrew).
+- Onde fica: instalada no sistema (por exemplo, pelo Homebrew). Para o app, o
+  `./dwds app` baixa e compila a versão 2.32.10, ligada estaticamente ao
+  executável do jogo.
 - Uso: janela, áudio, teclado e controle.
 - Licença: zlib. Copyright (C) 1997-2025 Sam Lantinga.
+
+## LLVM (clang e lld)
+
+- Origem: <https://github.com/llvm/llvm-project>, versão 23.1.8.
+- Onde fica: baixado e compilado pelo `./dwds app`, fora do git. O app leva os
+  programas `clang` e `ld64.lld` em `Contents/Helpers`.
+- Uso: converter, no Mac de quem joga, o C++ gerado a partir do disco em código
+  nativo. Sem modificações no código do LLVM.
+- Licença: Apache-2.0 com a exceção do LLVM. O texto vai dentro do app.
 
 ## O jogo
 

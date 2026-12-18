@@ -115,11 +115,11 @@ int main(int argc, char **argv) {
         else return usage();
     }
 
+    register_generated_code();
+    register_generated_vu();
 #ifdef PS2_WINDOW
     if (window && !open_window(fullscreen)) return 1;
 #endif
-    register_generated_code();
-    register_generated_vu();
     const auto emulate = [&]() -> int {
         std::uint32_t entry = 0;
         if (!ps2::load_elf(argv[1], entry)) {

@@ -9,6 +9,7 @@ from tools.settings import Settings
 PATHS = Paths.discover()
 BUILT = PATHS.launcher_source.is_file() and up_to_date(PATHS)
 VALID = ["--res", "720", "--aspect", "16:9", "--volume", "80", "--fullscreen", "0"]
+VALID += ["--title", "Nome de Teste", "--saves", "/jogos/save_data"]
 
 
 @unittest.skipUnless(
@@ -85,6 +86,8 @@ class RealLauncherTest(unittest.TestCase):
                 "s",
             ],
             "--fullscreen": ["--res", "720", "--aspect", "16:9", "--volume", "80"],
+            "--saves": VALID[:-2],
+            "--title": [*VALID[:-4], *VALID[-2:]],
             "--iso": [*VALID, "--iso"],
             "--janela": [*VALID, "--janela"],
         }

@@ -1,15 +1,20 @@
 #include "ps2/vu_ops.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <set>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -638,16 +643,24 @@ std::string generate(const Program &p, std::string &name) {
     return local_vi(o);
 }
 
+struct Piece {
+    std::uint64_t memory, file, size;
+};
+
+int fail(const std::string &reason) {
+    std::fprintf(stderr, "vurecomp: %s\n", reason.c_str());
+    return 1;
 }
 
-int main(int argc, char **argv) {
-    if (argc < 3) {
-        std::fprintf(stderr, "usage: vurecomp <recorded programs dir> <out dir>\n");
-        return 1;
-    }
-    const fs::path in_dir = argv[1], out_dir = argv[2];
+std::optional<std::vector<std::uint8_t>> read_bytes(const fs::path &path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f || fs::is_directory(path)) return std::nullopt;
+    return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(f), {});
+}
+
+std::vector<Program> read_folder(const fs::path &folder) {
     std::vector<Program> programs;
-    for (const auto &e : fs::directory_iterator(in_dir)) {
+    for (const auto &e : fs::directory_iterator(folder)) {
         if (e.path().extension() != ".bin") continue;
         unsigned long long key = 0;
         unsigned entry = 0;
@@ -663,6 +676,104 @@ int main(int argc, char **argv) {
         if (ps2::vu::branch_in_delay_slot(p.code.data(), kMask, entry)) continue;
         programs.push_back(std::move(p));
     }
+    return programs;
+}
+
+bool hexadecimal(std::string_view text, std::uint64_t &value) {
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, 16);
+    return error == std::errc() && end == text.data() + text.size();
+}
+
+bool parse_piece(const std::string &token, Piece &piece) {
+    const auto first = token.find(':'), second = token.rfind(':');
+    if (first == std::string::npos || first == second) return false;
+    const std::string_view text = token;
+    return hexadecimal(text.substr(0, first), piece.memory) && hexadecimal(text.substr(first + 1, second - first - 1), piece.file) &&
+           hexadecimal(text.substr(second + 1), piece.size);
+}
+
+bool inside(std::uint64_t at, std::uint64_t size, std::uint64_t total) { return size <= total && at <= total - size; }
+
+std::string read_list(std::istream &list, const std::vector<std::uint8_t> &elf, std::vector<Program> &programs) {
+    std::vector<std::uint8_t> memory;
+    int number = 0;
+    for (std::string line; std::getline(list, line);) {
+        ++number;
+        std::istringstream words(line);
+        std::vector<std::string> tokens{std::istream_iterator<std::string>(words), {}};
+        if (tokens.size() > 1 && tokens[0] == "image") {
+            memory.assign(kMask + 1, 0);
+            for (std::size_t i = 1; i < tokens.size(); ++i) {
+                Piece piece;
+                if (!parse_piece(tokens[i], piece)) return std::format("line {}: not understood", number);
+                if (!inside(piece.memory, piece.size, memory.size()) || !inside(piece.file, piece.size, elf.size()))
+                    return std::format("line {}: piece out of range", number);
+                std::copy_n(elf.begin() + static_cast<std::ptrdiff_t>(piece.file), piece.size,
+                            memory.begin() + static_cast<std::ptrdiff_t>(piece.memory));
+            }
+            continue;
+        }
+        std::uint64_t key = 0, entry = 0;
+        if (memory.empty() || tokens.size() != 2 || !hexadecimal(tokens[0], key) || !hexadecimal(tokens[1], entry) || entry > kMask)
+            return std::format("line {}: not understood", number);
+        const std::uint32_t pc = static_cast<std::uint32_t>(entry);
+        if (ps2::vu::program_key(memory.data(), ps2::vu::reachable(memory.data(), kMask, pc), pc) != key)
+            return std::format("line {}: key mismatch", number);
+        if (ps2::vu::branch_in_delay_slot(memory.data(), kMask, pc)) continue;
+        programs.push_back(Program{key, pc, memory});
+    }
+    return programs.empty() ? "no programs in the list" : "";
+}
+
+std::optional<std::vector<Piece>> pieces_of(const std::vector<std::uint8_t> &memory, const std::vector<std::uint8_t> &elf) {
+    std::vector<Piece> pieces;
+    for (std::size_t at = 0; at < memory.size();) {
+        const auto from = memory.begin() + static_cast<std::ptrdiff_t>(at);
+        if (std::all_of(from, from + 8, [](std::uint8_t byte) { return byte == 0; })) {
+            at += 8;
+            continue;
+        }
+        Piece best{at, 0, 0};
+        const auto least = from + static_cast<std::ptrdiff_t>(std::min<std::size_t>(16, memory.size() - at));
+        for (auto found = std::search(elf.begin(), elf.end(), from, least); found != elf.end();
+             found = std::search(found + 1, elf.end(), from, least)) {
+            const auto size = static_cast<std::uint64_t>(std::mismatch(from, memory.end(), found, elf.end()).first - from) & ~std::uint64_t{7};
+            if (size > best.size) best = {at, static_cast<std::uint64_t>(found - elf.begin()), size};
+        }
+        if (!best.size) return std::nullopt;
+        pieces.push_back(best);
+        at += best.size;
+    }
+    return pieces;
+}
+
+int describe(const fs::path &elf_path, const fs::path &folder, const fs::path &out) {
+    const auto elf = read_bytes(elf_path);
+    if (!elf) return fail("cannot read " + elf_path.string());
+    if (!fs::is_directory(folder)) return fail("cannot read " + folder.string());
+    std::vector<Program> programs = read_folder(folder);
+    std::sort(programs.begin(), programs.end(), [](const Program &a, const Program &b) { return a.key < b.key; });
+    std::string text;
+    std::set<std::uint64_t> written;
+    for (const Program &first : programs) {
+        if (written.contains(first.key)) continue;
+        const auto pieces = pieces_of(first.code, *elf);
+        if (!pieces) return fail(std::format("program {:016X} is not in {}", first.key, elf_path.string()));
+        text += "image";
+        for (const Piece &piece : *pieces) text += std::format(" {:x}:{:x}:{:x}", piece.memory, piece.file, piece.size);
+        text += "\n";
+        for (const Program &p : programs)
+            if (p.code == first.code && written.insert(p.key).second) text += std::format("{:016X} {:04x}\n", p.key, p.entry);
+    }
+    std::ofstream file(out);
+    file << text;
+    file.close();
+    if (!file) return fail("cannot write " + out.string());
+    std::printf("%zu VU1 programs described\n", programs.size());
+    return 0;
+}
+
+int translate(std::vector<Program> programs, const fs::path &out_dir) {
     std::set<std::uint64_t> keys;
     for (const Program &p : programs) keys.insert(p.key);
     const std::size_t recorded = programs.size();
@@ -706,4 +817,27 @@ int main(int argc, char **argv) {
     std::ofstream(out_dir / "vu1_table.cpp") << table;
     std::printf("%zu VU1 programs, %zu of them jump targets\n", programs.size(), programs.size() - recorded);
     return 0;
+}
+
+}
+
+int main(int argc, char **argv) {
+    const std::string mode = argc > 1 ? argv[1] : "";
+    if (mode == "--describe" && argc == 5) return describe(argv[2], argv[3], argv[4]);
+    if (mode == "--programs" && argc == 5) {
+        std::ifstream list(argv[2]);
+        const auto elf = read_bytes(argv[3]);
+        if (!list || fs::is_directory(argv[2])) return fail(std::string("cannot read ") + argv[2]);
+        if (!elf) return fail(std::string("cannot read ") + argv[3]);
+        std::vector<Program> programs;
+        const std::string problem = read_list(list, *elf, programs);
+        return problem.empty() ? translate(std::move(programs), argv[4]) : fail(problem);
+    }
+    if (argc != 3 || mode.starts_with("--")) {
+        std::fprintf(stderr, "usage: vurecomp <recorded programs dir> <out dir>\n"
+                             "       vurecomp --programs <list> <elf> <out dir>\n"
+                             "       vurecomp --describe <elf> <recorded programs dir> <list>\n");
+        return 1;
+    }
+    return translate(read_folder(argv[1]), argv[2]);
 }

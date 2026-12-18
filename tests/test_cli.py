@@ -8,7 +8,18 @@ from pathlib import Path
 from unittest import mock
 
 from tests.isobuilder import build_iso
-from tools import build_cmd, disc, launcher, machine, play, regen, setup_cmd, smoke, test_cmd
+from tools import (
+    app_cmd,
+    build_cmd,
+    disc,
+    launcher,
+    machine,
+    play,
+    regen,
+    setup_cmd,
+    smoke,
+    test_cmd,
+)
 from tools.cli import COMMANDS, main
 from tools.errors import DwdsError
 from tools.paths import Paths
@@ -162,7 +173,7 @@ class RegenCommandTest(CliCase):
     def setUp(self):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
-        self.image = Path(holder.name).resolve() / "Digimon World - Data Squad.iso"
+        self.image = Path(holder.name).resolve() / "Jogo de PS2 - Disco 1.iso"
         self.image.write_bytes(b"x")
 
     def regen(self, *arguments):
@@ -253,7 +264,7 @@ class SmokeCommandTest(CliCase):
     def setUp(self):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
-        self.image = Path(holder.name).resolve() / "Digimon World - Data Squad.iso"
+        self.image = Path(holder.name).resolve() / "Jogo de PS2 - Disco 1.iso"
         self.image.write_bytes(b"x")
 
     def test_exit_code_is_the_smoke_result_and_the_image_is_passed(self):
@@ -336,7 +347,7 @@ class InstallCommandTest(CliCase):
     def setUp(self):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
-        self.iso = Path(holder.name).resolve() / "Digimon World - Data Squad.iso"
+        self.iso = Path(holder.name).resolve() / "Jogo de PS2 - Disco 1.iso"
         self.iso.write_bytes(b"x")
         self.steps = []
         self.failing = None
@@ -400,7 +411,7 @@ class TestCommandTest(CliCase):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.root = Path(holder.name).resolve()
-        self.image = self.root / "Digimon World - Data Squad.iso"
+        self.image = self.root / "Jogo de PS2 - Disco 1.iso"
         self.image.write_bytes(b"x")
         self.verify = mock.Mock()
 
@@ -442,6 +453,30 @@ class TestCommandTest(CliCase):
     def test_exit_code_is_the_result_of_the_tests(self):
         code, _, _ = self.check(result=1)
         self.assertEqual(code, 1)
+
+
+class AppCommandTest(CliCase):
+    def pack(self, *arguments):
+        environ = {name: value for name, value in os.environ.items() if name != "DWDS_ISO"}
+        with (
+            mock.patch.dict(os.environ, environ, clear=True),
+            mock.patch.object(os, "cpu_count", return_value=12),
+            mock.patch.object(disc, "verify") as verify,
+            mock.patch.object(app_cmd, "run_app", return_value=Path("/x/app.dmg")) as run_app,
+        ):
+            code, out, _ = self.run_main(["app", *arguments])
+        verify.assert_not_called()
+        return code, out, run_app
+
+    def test_packages_without_asking_for_the_disc_and_tells_where_it_is(self):
+        code, out, run_app = self.pack()
+        self.assertEqual(code, 0)
+        self.assertIn("/x/app.dmg", out)
+        self.assertEqual(run_app.call_args.args[:2], (Paths.discover(), 12))
+
+    def test_jobs_option_wins(self):
+        _, _, run_app = self.pack("--jobs", "2")
+        self.assertEqual(run_app.call_args.args[1], 2)
 
 
 if __name__ == "__main__":

@@ -30,6 +30,12 @@ EXPECTED = {
     "settings": "save_data/settings.json",
     "launcher_source": "launcher/macos/main.swift",
     "launcher": "build/launcher/dwds-launcher",
+    "vu_programs": "config/vu1-programs.txt",
+    "conversion": "launcher/conversion",
+    "app_build": "build/app",
+    "app_deps": "build/app/deps",
+    "app_icon": "launcher/icon/main.swift",
+    "licenses": "launcher/licenses",
 }
 
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tools.errors import DwdsError
+from tools.identity import APP_NAME
 from tools.paths import Paths
 from tools.settings import Settings, valid
 
@@ -23,7 +24,7 @@ class Choice:
 
 SELF_TEST = Choice(
     Settings(res=1440, aspect="21:9", fullscreen=True, volume=35),
-    Path("/tmp/dwds autoteste/Digimon World - Data Squad.iso"),
+    Path("/tmp/dwds autoteste/Jogo de PS2 - Disco 1.iso"),
 )
 SELF_TEST_NOTICE = "aviso de autoteste: não é um erro"
 SELF_TEST_SECONDS = 60
@@ -32,7 +33,8 @@ SELF_TEST_SECONDS = 60
 def launcher_argv(
     paths: Paths, settings: Settings, iso: Path | None, notice: str | None
 ) -> list[str]:
-    argv = [str(paths.launcher), "--res", str(settings.res), "--aspect", settings.aspect]
+    argv = [str(paths.launcher), "--title", APP_NAME, "--saves", str(paths.memcard.parent)]
+    argv += ["--res", str(settings.res), "--aspect", settings.aspect]
     argv += ["--volume", str(settings.volume), "--fullscreen", "1" if settings.fullscreen else "0"]
     if iso is not None:
         argv += ["--iso", str(iso)]
@@ -85,22 +87,22 @@ def ask(
     return answer(launcher_argv(paths, settings, iso, notice), run)
 
 
-def compile_argv(paths: Paths) -> list[str]:
-    return [
-        "swiftc",
-        "-swift-version",
-        "5",
-        "-O",
-        "-o",
-        str(paths.launcher),
-        str(paths.launcher_source),
-    ]
+def sources(paths: Paths) -> list[Path]:
+    return sorted(paths.launcher_source.parent.glob("*.swift"))
+
+
+def compile_argv(paths: Paths, target: Path, minimum: str | None = None) -> list[str]:
+    argv = ["swiftc", "-swift-version", "5", "-O"]
+    if minimum:
+        argv += ["-target", f"arm64-apple-macos{minimum}"]
+    return [*argv, "-o", str(target), *(str(source) for source in sources(paths))]
 
 
 def up_to_date(paths: Paths) -> bool:
     if not paths.launcher.is_file():
         return False
-    return paths.launcher.stat().st_mtime_ns >= paths.launcher_source.stat().st_mtime_ns
+    built = paths.launcher.stat().st_mtime_ns
+    return all(source.stat().st_mtime_ns <= built for source in sources(paths))
 
 
 def build_launcher(paths: Paths, env: Mapping[str, str], run: Callable = subprocess.run) -> bool:
@@ -110,7 +112,7 @@ def build_launcher(paths: Paths, env: Mapping[str, str], run: Callable = subproc
     if up_to_date(paths):
         return False
     paths.launcher.parent.mkdir(parents=True, exist_ok=True)
-    done = run(compile_argv(paths), env=env)
+    done = run(compile_argv(paths, paths.launcher), env=env)
     if done.returncode != 0:
         raise LauncherError(f"o launcher não compilou (código {done.returncode})")
     return True

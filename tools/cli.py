@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from tools import (
+    app_cmd,
     build_cmd,
     disc,
     launcher,
@@ -25,8 +26,8 @@ from tools.errors import DwdsError
 from tools.paths import Paths
 
 DESCRIPTION = (
-    "Digimon World Data Squad nativo no macOS: prepara, gera, compila e executa o jogo "
-    "a partir do seu disco."
+    "port nativo para macOS: prepara, gera, compila e executa o jogo a partir do seu disco "
+    "(SLUS-215.98, NTSC-U)."
 )
 
 
@@ -214,6 +215,12 @@ def test_command(args: argparse.Namespace, paths: Paths) -> int:
     return test_cmd.run_tests(paths, image, machine.detect_jobs(), os.environ)
 
 
+def app_command(args: argparse.Namespace, paths: Paths) -> int:
+    image = app_cmd.run_app(paths, args.jobs or os.cpu_count() or 1, os.environ)
+    print(f"app pronto em {image}")
+    return 0
+
+
 COMMANDS: dict[str, Callable] = {
     "doctor": doctor_command,
     "verify": verify_command,
@@ -224,6 +231,7 @@ COMMANDS: dict[str, Callable] = {
     "run": run_command,
     "smoke": smoke_command,
     "test": test_command,
+    "app": app_command,
 }
 HELP: dict[str, str] = {
     "doctor": "confere os requisitos da máquina e diz o que falta instalar",
@@ -234,8 +242,9 @@ HELP: dict[str, str] = {
     "build": "compila o jogo em build/game, com o paralelismo limitado, e o launcher",
     "run": "abre o launcher e, dele, o jogo numa janela; o memory card fica em save_data/",
     "smoke": "roda o jogo sem janela por roteiro e confere o log e os quadros",
-    "test": "roda os testes do Python, os do toolkit, o autoteste do launcher e o smoke; avisa "
-    "o que pulou",
+    "test": "roda os testes do Python, os do toolkit, o autoteste do launcher, o smoke e a "
+    "conferência do app; avisa o que pulou",
+    "app": "gera o app para distribuir, em .dmg, sem nada do jogo dentro; não usa o disco",
 }
 OPTIONS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
     "verify": iso_option,
@@ -245,6 +254,7 @@ OPTIONS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
     "run": run_options,
     "smoke": iso_option,
     "test": iso_option,
+    "app": jobs_option,
 }
 
 

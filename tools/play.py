@@ -13,7 +13,7 @@ from tools.settings import Settings, load_settings, overridden, save_settings
 
 PICK = "Escolha a imagem do jogo em “Procurar…”."
 MISSING = "Arquivo não encontrado. Escolha a imagem do jogo em “Procurar…”."
-WRONG = "Este arquivo não é o Digimon World Data Squad (NTSC-U). Escolha outro em “Procurar…”."
+WRONG = "Este arquivo não é o disco suportado (SLUS-215.98, NTSC-U). Escolha outro em “Procurar…”."
 UNREADABLE = "Não foi possível ler este arquivo. Escolha outro em “Procurar…”."
 
 

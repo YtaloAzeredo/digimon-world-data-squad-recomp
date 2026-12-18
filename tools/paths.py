@@ -117,3 +117,27 @@ class Paths:
     @property
     def launcher(self) -> Path:
         return self.root.joinpath("build", "launcher", "dwds-launcher")
+
+    @property
+    def vu_programs(self) -> Path:
+        return self.root.joinpath("config", "vu1-programs.txt")
+
+    @property
+    def conversion(self) -> Path:
+        return self.root.joinpath("launcher", "conversion")
+
+    @property
+    def app_build(self) -> Path:
+        return self.root.joinpath("build", "app")
+
+    @property
+    def app_deps(self) -> Path:
+        return self.root.joinpath("build", "app", "deps")
+
+    @property
+    def app_icon(self) -> Path:
+        return self.root.joinpath("launcher", "icon", "main.swift")
+
+    @property
+    def licenses(self) -> Path:
+        return self.root.joinpath("launcher", "licenses")

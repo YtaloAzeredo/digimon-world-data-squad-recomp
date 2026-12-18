@@ -10,7 +10,7 @@ from tools.iso9660 import IsoError, read_file
 ELF_NAME = "SLUS_215.98"
 EXPECTED_BOOT = "cdrom0:\\SLUS_215.98;1"
 ELF_SHA1 = "ad54eb85d167093ed3b765108735189b301eea64"
-GAME = "Digimon World Data Squad (NTSC-U)"
+GAME = "disco SLUS-215.98 (NTSC-U)"
 
 BOOT_LINE = re.compile(r"^\s*BOOT2\s*=\s*(\S+)", re.IGNORECASE | re.MULTILINE)
 

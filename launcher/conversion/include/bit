@@ -1,0 +1,8 @@
+#pragma once
+
+#include <cstdint>
+
+namespace std {
+template <class To, class From> constexpr To bit_cast(const From &from) { return __builtin_bit_cast(To, from); }
+constexpr int countl_zero(uint32_t value) { return value ? __builtin_clz(value) : 32; }
+}

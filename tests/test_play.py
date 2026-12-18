@@ -23,7 +23,7 @@ class PlayCase(unittest.TestCase):
         self.tmp = Path(holder.name).resolve()
         self.paths = Paths(self.tmp / "project")
         self.paths.root.mkdir()
-        self.image = self.disc("Digimon World - Data Squad.iso")
+        self.image = self.disc("Jogo de PS2 - Disco 1.iso")
         self.other = self.disc("outra cópia.iso")
         self.wrong = self.disc("outro jogo.iso")
         self.answers = []
@@ -248,7 +248,7 @@ class ImageTest(PlayCase):
         self.answers = [None]
         self.play()
         self.assertEqual(self.asked[0][1], self.wrong)
-        self.assertIn("não é o Digimon World Data Squad", self.asked[0][2])
+        self.assertIn("não é o disco suportado", self.asked[0][2])
         self.assertIn("disco não suportado", self.output.getvalue())
 
     def test_wrong_disc_picked_reopens_the_launcher_with_the_same_choices_and_the_reason(self):
@@ -258,7 +258,7 @@ class ImageTest(PlayCase):
         self.assertEqual(self.asked[0], (Settings(), self.image, None))
         settings, iso, notice = self.asked[1]
         self.assertEqual((settings, iso), (PICKED, self.wrong))
-        self.assertIn("não é o Digimon World Data Squad", notice)
+        self.assertIn("não é o disco suportado", notice)
         self.assertEqual(self.games, [(self.other, PICKED, [], {})])
         self.assertEqual(configured_iso(None, {}, self.paths.env_file), self.other)
 

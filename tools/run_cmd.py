@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tools.errors import DwdsError, require
+from tools.identity import APP_NAME
 from tools.paths import Paths
 from tools.regen import ensure_iso_link, seed_entries
 
@@ -16,16 +17,18 @@ SCALES = {480: 1, 720: 2, 1080: 3, 1440: 4, 2160: 5}
 DEFAULT_ASPECT = "16:9"
 DEFAULT_RES = 1080
 MAX_VOLUME = 100
-WINDOW_TITLE = "Digimon World Data Squad - Recomp"
+CARD_BYTES = 8_650_752
 OVERRIDABLE = {
     "PS2_TITLE_STATS": "1",
     "PS2_QUIT_KEYS": "ctrl+q",
     "PS2_QUIT_PAD": "select+start",
+    "PS2_HELP_KEY": "tab",
 }
 
 LEARNED = re.compile(r"^\[learn\] (\d+) entry points and (\d+) VU1 programs", re.MULTILINE)
 SPEED = re.compile(r"^\[speed\] ([\d.]+) fps(?:.*vu1 interpreted (\d+)/s)?", re.MULTILINE)
 HALTED = re.compile(r"^\[ee\] halted: (.+)$", re.MULTILINE)
+NOT_SAVED = re.compile(r"^\[mc\] not saved: ", re.MULTILINE)
 REDUCED = re.compile(
     r"^\[gpu\] PS2_SCALE=\S+ is more than this adapter can hold; using (\d+)", re.MULTILINE
 )
@@ -61,7 +64,7 @@ def run_env(
     env["PS2_ASPECT"] = aspect
     env["PS2_SCALE"] = str(SCALES[res])
     env["PS2_WINDOW_SIZE"] = f"{width}x{height}"
-    env["PS2_WINDOW_TITLE"] = WINDOW_TITLE
+    env["PS2_WINDOW_TITLE"] = APP_NAME
     env["PS2_STATE_DIR"] = str(paths.states)
     for name, value in OVERRIDABLE.items():
         env.setdefault(name, value)
@@ -109,6 +112,14 @@ def reduced_resolution(log_text: str) -> int | None:
     return lines.get(int(found.group(1)))
 
 
+def check_card(card: Path) -> None:
+    if card.is_file() and card.stat().st_size not in (0, CARD_BYTES):
+        raise DwdsError(
+            f"{card} não é um memory card de 8 MB ({CARD_BYTES} bytes), o único tamanho que o "
+            "jogo aceita: troque ou tire esse arquivo"
+        )
+
+
 def report(paths: Paths, log_text: str) -> None:
     reduced = reduced_resolution(log_text)
     if reduced:
@@ -128,6 +139,11 @@ def report(paths: Paths, log_text: str) -> None:
     reason = stop_reason(log_text)
     if reason:
         print(f"parada: {reason}")
+    if NOT_SAVED.search(log_text):
+        print(
+            "o último save não foi gravado: o jogo foi fechado no meio da gravação ou faltou "
+            "espaço em disco; o cartão anterior foi mantido"
+        )
     learned = learn_summary(log_text)
     if learned:
         print(
@@ -165,6 +181,7 @@ def run_game(
     require(paths.exe, "falta compilar o jogo: rode ./dwds build")
     require(paths.elf, "falta gerar o código do jogo: rode ./dwds regen --explore")
     game_env = run_env(paths, aspect, res, volume, env)
+    check_card(paths.memcard)
     prepare_learning(paths, iso)
     paths.states.mkdir(parents=True, exist_ok=True)
     paths.run_log.parent.mkdir(parents=True, exist_ok=True)

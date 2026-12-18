@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from tools import test_cmd
+from tools.app_cmd import disk_image
 from tools.launcher import LauncherError
 from tools.paths import Paths
 
@@ -17,13 +18,14 @@ class RunTestsTest(unittest.TestCase):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.paths = Paths(Path(holder.name).resolve())
-        self.image = self.paths.root / "Digimon World - Data Squad.iso"
+        self.image = self.paths.root / "Jogo de PS2 - Disco 1.iso"
         self.image.write_bytes(b"x")
         self.calls = []
         self.envs = []
         self.codes = {}
         self.smoked = []
         self.smoke_code = 0
+        self.app_code = 0
         self.order = []
         self.launcher_error = None
 
@@ -46,6 +48,16 @@ class RunTestsTest(unittest.TestCase):
         self.order.append("smoke")
         return self.smoke_code
 
+    def fake_app(self, paths, image, env):
+        self.order.append("app")
+        return self.app_code
+
+    def packaged(self):
+        self.ready()
+        image = disk_image(self.paths)
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"x")
+
     def fake_launcher(self, paths):
         self.order.append("launcher")
         if self.launcher_error:
@@ -63,6 +75,7 @@ class RunTestsTest(unittest.TestCase):
                 run=self.fake_run,
                 smoke=self.fake_smoke,
                 launcher_test=self.fake_launcher,
+                app_check=self.fake_app,
             )
         return code, out.getvalue()
 
@@ -183,6 +196,30 @@ class RunTestsTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(self.smoked, [])
         self.assertIn("testes do toolkit", out)
+
+    def test_packaged_app_is_checked_after_the_smoke(self):
+        self.packaged()
+        code, _ = self.check()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.order[-2:], ["smoke", "app"])
+        self.app_code = 1
+        code, _ = self.check()
+        self.assertEqual(code, 1)
+
+    def test_failing_smoke_stops_before_the_app(self):
+        self.packaged()
+        self.smoke_code = 1
+        code, _ = self.check()
+        self.assertEqual(code, 1)
+        self.assertNotIn("app", self.order)
+
+    def test_skips_the_app_before_it_is_packaged_and_says_so(self):
+        self.ready()
+        code, out = self.check()
+        self.assertEqual(code, 0)
+        self.assertNotIn("app", self.order)
+        self.assertIn("conferência do app pulada", out)
+        self.assertIn("./dwds app", out)
 
     def test_failing_smoke_is_the_result(self):
         self.ready()

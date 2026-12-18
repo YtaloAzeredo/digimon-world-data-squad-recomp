@@ -56,7 +56,7 @@ class SmokeCase(unittest.TestCase):
         self.addCleanup(holder.cleanup)
         self.tmp = Path(holder.name).resolve()
         self.paths = Paths(self.tmp / "project")
-        self.iso = self.tmp / "Digimon World - Data Squad.iso"
+        self.iso = self.tmp / "Jogo de PS2 - Disco 1.iso"
         self.iso.write_bytes(b"x")
 
 

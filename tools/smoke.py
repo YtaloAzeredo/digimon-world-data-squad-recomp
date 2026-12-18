@@ -18,18 +18,30 @@ LIMIT = "frame limit reached"
 FAULTS = ("missing code", "[sys] unhandled syscall", "[iop] missing")
 
 
-def smoke_argv(paths: Paths, frames: int = FRAMES, every: int = EVERY) -> list[str]:
-    argv = [str(paths.exe), str(paths.elf), "--disc", str(paths.iso_link)]
-    argv += ["--memcard", str(paths.smoke_dir / "smoke.ps2"), "--frames", str(frames)]
+def script_argv(
+    exe: Path, elf: Path, disc: Path, folder: Path, frames: int = FRAMES, every: int = EVERY
+) -> list[str]:
+    argv = [str(exe), str(elf), "--disc", str(disc)]
+    argv += ["--memcard", str(folder / "smoke.ps2"), "--frames", str(frames)]
     argv += ["--press", "300:start"]
     for frame in range(600, frames, 300):
         argv += ["--press", f"{frame}:cross"]
-    argv += ["--frames-dir", str(paths.smoke_dir / "frames"), "--frame-every", str(every)]
-    return argv
+    return [*argv, "--frames-dir", str(folder / "frames"), "--frame-every", str(every)]
+
+
+def smoke_argv(paths: Paths, frames: int = FRAMES, every: int = EVERY) -> list[str]:
+    return script_argv(paths.exe, paths.elf, paths.iso_link, paths.smoke_dir, frames, every)
+
+
+def frame_hashes(folder: Path) -> dict[str, str]:
+    return {
+        frame.stem: hashlib.sha1(frame.read_bytes()).hexdigest()
+        for frame in sorted(folder.glob("frame_*.ppm"))
+    }
 
 
 def evaluate(
-    log_text: str, frame_hashes: Sequence[str], frames: int = FRAMES, every: int = EVERY
+    log_text: str, hashes: Sequence[str], frames: int = FRAMES, every: int = EVERY
 ) -> list[str]:
     lines = log_text.splitlines()
     problems = []
@@ -41,11 +53,9 @@ def evaluate(
         for line in dict.fromkeys(line for line in lines if fault in line):
             problems.append(f"o log acusa {fault}: {line.strip()}")
     expected = frames // every - 1
-    if len(frame_hashes) < expected:
-        problems.append(
-            f"só {len(frame_hashes)} quadros capturados, eram esperados ao menos {expected}"
-        )
-    elif len(set(frame_hashes)) == 1:
+    if len(hashes) < expected:
+        problems.append(f"só {len(hashes)} quadros capturados, eram esperados ao menos {expected}")
+    elif len(set(hashes)) == 1:
         problems.append("todos os quadros capturados são iguais: a imagem não mudou")
     return problems
 
@@ -73,8 +83,8 @@ def run_smoke(
             cwd=str(paths.smoke_dir),
         )
     captured = sorted(frames_dir.glob("frame_*.ppm"))
-    hashes = [hashlib.sha1(frame.read_bytes()).hexdigest() for frame in captured]
-    problems = evaluate(log.read_text(errors="replace"), hashes, frames)
+    hashes = frame_hashes(frames_dir)
+    problems = evaluate(log.read_text(errors="replace"), list(hashes.values()), frames)
     pictures = paths.smoke_dir / "png"
     for frame in captured:
         ppm_to_png(frame, pictures / f"{frame.stem}.png")

@@ -20,5 +20,6 @@ void set_pressure(int pad, int button, std::uint8_t value);
 void set_connected(int pad, bool connected);
 std::uint16_t rumble(int pad);
 void flush_cards();
+void close_cards();
 
 }

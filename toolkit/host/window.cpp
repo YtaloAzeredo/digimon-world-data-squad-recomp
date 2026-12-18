@@ -1,5 +1,10 @@
 #include "window.hpp"
 
+#include "controls.hpp"
+#ifdef __APPLE__
+#include "controls_panel.hpp"
+#endif
+
 #include "ps2/state_request.hpp"
 #include "ps2/system.hpp"
 #include "ps2/video.hpp"
@@ -74,15 +79,14 @@ enum Control : int {
     cUp, cDown, cLeft, cRight, cCross, cCircle, cSquare, cTriangle, cL1, cR1, cL2, cR2, cL3, cR3, cStart, cSelect,
     cLUp, cLDown, cLLeft, cLRight, cRUp, cRDown, cRLeft, cRRight, kControls
 };
-constexpr const char *kControlNames[kControls] = {
-    "up", "down", "left", "right", "cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "l3", "r3", "start", "select",
-    "lstick_up", "lstick_down", "lstick_left", "lstick_right", "rstick_up", "rstick_down", "rstick_left", "rstick_right"};
+static_assert(kControls == host::kControls);
 constexpr std::uint16_t kControlMask[16] = {kUp, kDown, kLeft, kRight, kCross, kCircle, kSquare, kTriangle, kL1, kR1, kL2, kR2, kL3, kR3, kStart, kSelect};
 
 struct Key {
     SDL_Scancode a = SDL_SCANCODE_UNKNOWN, b = SDL_SCANCODE_UNKNOWN;
     bool held(const Uint8 *keys) const { return (a != SDL_SCANCODE_UNKNOWN && keys[a]) || (b != SDL_SCANCODE_UNKNOWN && keys[b]); }
     bool valid() const { return a != SDL_SCANCODE_UNKNOWN; }
+    bool is(SDL_Scancode key) const { return key != SDL_SCANCODE_UNKNOWN && (key == a || key == b); }
 };
 
 Key key_named(const std::string &n) {
@@ -111,48 +115,43 @@ Key key_named(const std::string &n) {
     return {};
 }
 
-std::vector<std::string> split(const std::string &s, char sep) {
-    std::vector<std::string> out;
-    std::size_t at = 0;
-    while (at <= s.size()) {
-        const std::size_t next = std::min(s.find(sep, at), s.size());
-        if (next > at) out.push_back(s.substr(at, next - at));
-        at = next + 1;
-    }
-    return out;
-}
-
 Key g_bind[kControls];
 bool g_keyboard = true;
 std::vector<Key> g_quit_keys;
 std::vector<int> g_quit_pad;   // SDL_GameControllerButton, or -1 / -2 for the left / right trigger
 std::string g_title = "ps2-web-recomp";
 bool g_title_stats = true;
+Key g_help_key;
+host::Help g_help;
 
 void load_options() {
-    // the toolkit's own defaults: the right stick also answers to the keypad
-    const char *defaults[kControls] = {"up", "down", "left", "right", "z", "x", "a", "s", "q", "w", "1", "2", "", "", "enter", "backspace",
-                                       "i", "k", "j", "l", "8", "5", "4", "6"};
-    for (int c = 0; c < kControls; ++c) g_bind[c] = key_named(defaults[c]);
-    g_bind[cRUp].b = SDL_SCANCODE_KP_8;
-    g_bind[cRDown].b = SDL_SCANCODE_KP_5;
-    g_bind[cRLeft].b = SDL_SCANCODE_KP_4;
-    g_bind[cRRight].b = SDL_SCANCODE_KP_6;
-    g_bind[cStart].b = SDL_SCANCODE_UNKNOWN;   // enter on the keypad stays free, as before
-    if (const char *v = std::getenv("PS2_KEYBOARD")) g_keyboard = std::atoi(v) != 0;
-    if (const char *v = std::getenv("PS2_KEYMAP"))
-        for (const std::string &pair : split(v, ';')) {
-            const std::size_t eq = pair.find('=');
-            const std::string control = pair.substr(0, eq), key = eq == std::string::npos ? "" : pair.substr(eq + 1);
-            for (int c = 0; c < kControls; ++c)
-                if (control == kControlNames[c]) {
-                    g_bind[c] = key_named(key);
-                    if (!key.empty() && !g_bind[c].valid()) std::fprintf(stderr, "[window] PS2_KEYMAP: unknown key \"%s\"\n", key.c_str());
-                }
+    host::BoundKeys names = host::bound_keys(std::getenv("PS2_KEYMAP"));
+    for (int c = 0; c < kControls; ++c) {
+        std::string &name = names[static_cast<std::size_t>(c)];
+        g_bind[c] = key_named(name);
+        if (!name.empty() && !g_bind[c].valid()) {
+            std::fprintf(stderr, "[window] PS2_KEYMAP: unknown key \"%s\"\n", name.c_str());
+            name.clear();
         }
+    }
+    // the toolkit's own defaults: the right stick also answers to the keypad
+    constexpr SDL_Scancode keypad[] = {SDL_SCANCODE_KP_8, SDL_SCANCODE_KP_5, SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_6};
+    for (int i = 0; i < 4; ++i)
+        if (names[static_cast<std::size_t>(cRUp + i)] == host::kDefaultKeys[cRUp + i]) g_bind[cRUp + i].b = keypad[i];
+    if (names[cStart] == host::kDefaultKeys[cStart]) g_bind[cStart].b = SDL_SCANCODE_UNKNOWN;   // enter on the keypad stays free, as before
+    if (const char *v = std::getenv("PS2_KEYBOARD")) g_keyboard = std::atoi(v) != 0;
+    std::string quit_keys, help_key;
     if (const char *v = std::getenv("PS2_QUIT_KEYS"))
-        for (const std::string &n : split(v, '+'))
-            if (const Key k = key_named(n); k.valid()) g_quit_keys.push_back(k);
+        for (const std::string &n : host::split(v, '+'))
+            if (const Key k = key_named(n); k.valid()) {
+                g_quit_keys.push_back(k);
+                quit_keys += (quit_keys.empty() ? "" : "+") + n;
+            }
+    if (const char *v = std::getenv("PS2_HELP_KEY"); v && key_named(v).valid()) {
+        g_help_key = key_named(v);
+        help_key = v;
+    }
+    g_help = host::help(names, quit_keys, help_key);
     if (const char *v = std::getenv("PS2_QUIT_PAD")) {
         struct Named { const char *name; int button; };
         static constexpr Named kButtons[] = {
@@ -160,7 +159,7 @@ void load_options() {
             {"triangle", SDL_CONTROLLER_BUTTON_Y}, {"l1", SDL_CONTROLLER_BUTTON_LEFTSHOULDER}, {"r1", SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},
             {"l3", SDL_CONTROLLER_BUTTON_LEFTSTICK}, {"r3", SDL_CONTROLLER_BUTTON_RIGHTSTICK}, {"select", SDL_CONTROLLER_BUTTON_BACK},
             {"start", SDL_CONTROLLER_BUTTON_START}, {"l2", -1}, {"r2", -2}};
-        for (const std::string &n : split(v, '+'))
+        for (const std::string &n : host::split(v, '+'))
             for (const Named &b : kButtons)
                 if (n == b.name) g_quit_pad.push_back(b.button);
         if (g_quit_pad.size() < 2) g_quit_pad.clear();   // one button alone would close the game during play
@@ -381,6 +380,24 @@ void poll_port(int port) {
     ps2::set_pad_axis(3, ly, port);
 }
 
+void show_controls() {
+#ifdef __APPLE__
+    SDL_SysWMinfo info;
+    SDL_VERSION(&info.version);
+    if (SDL_GetWindowWMInfo(g_window, &info) && info.subsystem == SDL_SYSWM_COCOA) host::show_controls_panel(info.info.cocoa.window, g_help);
+#endif
+}
+
+bool hide_controls() {
+#ifdef __APPLE__
+    if (!host::controls_panel_shown()) return false;
+    host::hide_controls_panel();
+    return true;
+#else
+    return false;
+#endif
+}
+
 void poll() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -401,9 +418,16 @@ void poll() {
         }
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) {
             const bool full = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
+            const bool listed = hide_controls();
             SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
             SDL_ShowCursor(full ? SDL_ENABLE : SDL_DISABLE);
+            if (listed) show_controls();
         }
+        if (e.type == SDL_KEYDOWN && g_help_key.is(e.key.keysym.scancode) && !e.key.repeat && !(e.key.keysym.mod & KMOD_GUI) && !hide_controls())
+            show_controls();
+#ifdef __APPLE__
+        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) host::place_controls_panel();
+#endif
         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
             int w = 0, h = 0;
 #ifdef __APPLE__

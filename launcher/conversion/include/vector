@@ -1,0 +1,33 @@
+#pragma once
+
+#include <initializer_list>
+#include <utility>
+
+namespace std {
+template <class T> struct vector {
+    vector();
+    vector(size_t, T);
+    vector(initializer_list<T>);
+    vector(const vector &);
+    vector(vector &&);
+    ~vector();
+    vector &operator=(const vector &);
+
+    T &operator[](size_t) const;
+    T *begin() const;
+    T *end() const;
+    T *rbegin() const;
+    T *rend() const;
+    T &front() const;
+    T &back() const;
+    bool empty() const;
+    size_t size() const;
+
+    void push_back(const T &);
+    void push_back(T &&);
+    template <class... Arguments> void emplace_back(Arguments...);
+    void insert(T *, const T *, const T *);
+    void pop_back();
+    void clear();
+};
+}

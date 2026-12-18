@@ -1,0 +1,16 @@
+#pragma once
+
+#include <cstdint>
+
+namespace std {
+template <class E> class initializer_list {
+    const E *begin_;
+    size_t size_;
+
+public:
+    constexpr initializer_list() : begin_(nullptr), size_(0) {}
+    constexpr const E *begin() const { return begin_; }
+    constexpr const E *end() const { return begin_ + size_; }
+    constexpr size_t size() const { return size_; }
+};
+}

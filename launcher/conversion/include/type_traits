@@ -1,0 +1,13 @@
+#pragma once
+
+namespace std {
+template <bool Condition, class T, class F> struct conditional { using type = T; };
+template <class T, class F> struct conditional<false, T, F> { using type = F; };
+template <bool Condition, class T, class F> using conditional_t = typename conditional<Condition, T, F>::type;
+
+template <class T> struct remove_reference { using type = T; };
+template <class T> struct remove_reference<T &> { using type = T; };
+template <class T> struct remove_reference<T &&> { using type = T; };
+
+template <class T> inline constexpr bool is_signed_v = T(-1) < T(0);
+}

@@ -1,4 +1,4 @@
-# Digimon World Data Squad — Recomp
+# dwds-recomp
 
 Port nativo do *Digimon World Data Squad* (PlayStation 2, NTSC-U,
 `SLUS-215.98`) para macOS em Apple Silicon, feito por recompilação estática.
@@ -16,6 +16,10 @@ emulador de CPU, a partir do disco que você já tem.
 
 Você precisa do seu próprio disco. Nada do jogo está neste repositório: nem a
 imagem, nem o executável, nem o código gerado a partir dele.
+
+Há dois jeitos de jogar: com o **app**, que não exige instalar nem compilar
+nada (ver "Jogar com o app", abaixo), ou a partir do código (ver "Como rodar a
+partir do código").
 
 ## Como funciona
 
@@ -38,7 +42,15 @@ aberto, que seguem sendo só referência e nunca são alterados por aqui. A
 origem, as licenças e o que mudou em relação a eles estão em
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) e em
 [toolkit/README.md](toolkit/README.md). De fora vêm apenas duas bibliotecas:
-a `wgpu-native`, baixada pelo `setup`, e a SDL2, instalada pelo Homebrew.
+a `wgpu-native`, baixada pelo `setup`, e a SDL2, instalada pelo Homebrew. Só
+para gerar o app, o `./dwds app` baixa e compila também o LLVM e uma SDL2
+própria.
+
+**O app não traz o jogo.** Ele leva o runtime, o recompilador e um compilador
+pequeno (LLVM). O código do jogo é convertido no Mac de quem joga, a partir da
+imagem escolhida, na primeira vez que se clica em "Jogar". Antes de gerar o
+`.dmg`, o `./dwds app` confere que não há nada do jogo dentro dele e se recusa
+a continuar se achar.
 
 Tudo o que é gerado na sua máquina vai para pastas fora do git:
 
@@ -50,10 +62,56 @@ Tudo o que é gerado na sua máquina vai para pastas fora do git:
 | `build/launcher/` | o launcher compilado (`dwds-launcher`) |
 | `toolkit/build/` | as ferramentas do toolkit (`eerecomp`, `vurecomp`) e o build usado pela exploração |
 | `toolkit/third_party/wgpu-native/` | a biblioteca de GPU baixada pelo `setup` |
+| `build/app/` | o app e o `.dmg`, o LLVM e a SDL2 compilados para ele, e a conferência do app |
 | `build/smoke/` | log e quadros da checagem sem janela |
 | `build/last-run.log` | log da última execução com janela |
 | `build/runs/` | logs das execuções anteriores, um por execução |
 | `save_data/` | memory card (`dwds.ps2`), escolhas do launcher (`settings.json`) e estados de depuração (`states/`) |
+
+## Jogar com o app
+
+As versões publicadas ficam em
+[Releases](https://github.com/YtaloAzeredo/dwds-recomp/releases).
+Enquanto não houver nenhuma lá, o `.dmg` pode ser gerado com `./dwds app` (ver
+"Gerar o app").
+
+Precisa de um Mac com chip da Apple (M1 ou mais novo), macOS 13.3 ou mais novo
+e da imagem (`.iso`) do seu disco **NTSC-U, `SLUS-215.98`**.
+
+1. Abra o `.dmg` e arraste o app para Aplicativos.
+2. **Primeira abertura.** O app não tem a assinatura paga da Apple, então o
+   macOS bloqueia a primeira abertura. Abra o app, feche o aviso sem mover
+   para o Lixo, vá em Ajustes do Sistema → Privacidade e Segurança, desça até
+   Segurança e clique em "Abrir Mesmo Assim". Só é preciso uma vez. O mesmo
+   passo a passo está no `LEIA-ME.txt` do `.dmg`.
+3. Em "Procurar…", escolha a imagem do disco. Se ela estiver em Documentos,
+   Transferências ou num disco externo, o macOS pede permissão para o app ler
+   a pasta.
+4. Clique em "Jogar". Na primeira vez aparece "Processando dados do jogo…",
+   com o progresso e o botão "Cancelar"; isso não usa a internet. Nas vezes
+   seguintes o jogo abre direto. Uma versão nova do app pode precisar processar
+   os dados de novo.
+
+As opções da janela, as teclas e os atalhos são os mesmos da versão a partir
+do código (ver "Jogar", abaixo).
+
+Os dados ficam em `~/Library/Application Support/dwds-recomp/`. O botão "Abrir
+pasta do save" leva até o memory card, e "Abrir pasta de dados", no menu do
+app, mostra o resto. Atualizar ou apagar o app não mexe nessa pasta.
+
+| Caminho | O que guarda |
+|---|---|
+| `save/dwds.ps2` | o memory card, no formato `.ps2` do PCSX2 |
+| `settings.json` | as escolhas da janela e o caminho da imagem |
+| `game/`, `code/` | o que foi processado a partir do disco; pode ser apagado, e o app processa de novo |
+| `states/` | estados de depuração |
+| `logs/` | o registro do processamento e os das últimas execuções |
+
+Para trazer um save que já existe (o `save_data/dwds.ps2` de quem joga a partir
+do código, ou um cartão do PCSX2), feche o jogo, clique em "Abrir pasta do
+save" e copie o arquivo para lá com o nome `dwds.ps2`. Só serve cartão de 8 MB,
+com 8.650.752 bytes, que é o tamanho padrão do PCSX2. Com um arquivo de outro
+tamanho, o jogo não abre, e o arquivo não é alterado.
 
 ## O que já foi conferido no Mac
 
@@ -84,12 +142,20 @@ Conferido num Mac com Apple Silicon (o modelo do chip e as medições ficam em
   e 36 a 2160.
 
 - O launcher e o volume do jogo, testados por uma pessoa.
+- O app, sem abrir janela: o `.dmg` é gerado sem nada do jogo dentro, processa
+  o disco (cerca de 30 segundos) e roda o jogo com os mesmos quadros do
+  `smoke`.
+- O app aberto por uma pessoa: o disco foi processado, o jogo rodou a 60
+  quadros por segundo, e um save feito nele foi carregado ao abrir de novo. Os
+  botões "Abrir pasta do save" e "Controles" e a lista aberta com Tab durante o
+  jogo também foram testados.
 
-Ainda **não conferido**: o jogo a 720, 1440 e 2160 linhas visto por uma
+Ainda **não conferido**: o app baixado pelo navegador e liberado em Ajustes, o
+app em versões do macOS anteriores à 26, o jogo a 720, 1440 e 2160 linhas visto por uma
 pessoa, sessões longas, teclado e controle físico um a um, tela cheia, 4:3 e
 Macs com Intel.
 
-## Como rodar
+## Como rodar a partir do código
 
 ### Requisitos
 
@@ -124,8 +190,8 @@ ela também pode ser escolhida na janela do launcher, que grava a escolha no
 ### Instalação
 
 ```sh
-git clone https://github.com/YtaloAzeredo/digimon-world-data-squad-recomp.git
-cd digimon-world-data-squad-recomp
+git clone https://github.com/YtaloAzeredo/dwds-recomp.git
+cd dwds-recomp
 cp .env.example .env
 ```
 
@@ -163,6 +229,10 @@ O `run` abre o launcher, uma janela onde você escolhe antes de jogar:
 `save_data/settings.json` para a próxima vez. "Sair", Esc ou fechar a janela
 não abre nada. Na primeira vez valem 1080p, 16:9, janela e volume 100%.
 
+"Abrir pasta do save" mostra no Finder a pasta do memory card, com o arquivo
+selecionado se ele já existir. "Controles" mostra as teclas do teclado na
+própria janela; "Voltar" retorna sem perder o que foi escolhido.
+
 A imagem escolhida é conferida antes de o jogo abrir. Se o arquivo não for o
 disco suportado, o launcher volta com o motivo em vermelho e espera outra
 escolha; o detalhe técnico sai no terminal. Uma imagem diferente da que
@@ -190,7 +260,8 @@ no meio, a escala foi feita para acompanhar o ouvido (50% deve soar perto de
 metade).
 
 Qualquer controle que a SDL2 reconheça deve funcionar. O teclado age como o
-controle 1, com as teclas padrão do toolkit:
+controle 1, com as teclas padrão do toolkit (as mesmas que o botão "Controles"
+mostra):
 
 | Tecla | Comando do PS2 |
 |---|---|
@@ -199,11 +270,13 @@ controle 1, com as teclas padrão do toolkit:
 | Q / W | L1 / R1 |
 | 1 / 2 | L2 / R2 |
 | Setas | direcional |
-| I J K L | analógico esquerdo |
-| 8 4 5 6 | analógico direito |
+| I J K L | analógico esquerdo, que anda com o personagem |
+| 8 4 5 6, também no teclado numérico | analógico direito |
 
-**Ctrl+Q** fecha o jogo na hora; no controle, segure **Select+Start** por 1
-segundo. **F11** alterna a tela cheia. **F5** grava um estado de depuração em
+**Tab** mostra e esconde a lista de controles por cima do jogo, que continua
+rodando. **Ctrl+Q** fecha o jogo na hora; no controle, segure **Select+Start** por 1
+segundo. **F11** alterna a tela cheia; se o macOS usar essa tecla para mostrar a
+Mesa, use **Command+F11**. **F5** grava um estado de depuração em
 `save_data/states/`. O que não foi salvo dentro do jogo se perde ao fechar.
 
 O memory card fica em `save_data/dwds.ps2`, no formato `.ps2` do PCSX2. O
@@ -236,7 +309,8 @@ só endereços, nenhum byte do jogo).
 | `./dwds build [--jobs N]` | compila o jogo em `build/game/` e o launcher em `build/launcher/`; o paralelismo padrão sai dos núcleos e da memória da máquina |
 | `./dwds run [opções]` | abre o launcher e, dele, o jogo numa janela (ver acima) |
 | `./dwds smoke [--iso CAMINHO]` | roda 3600 quadros sem janela, confere o log e os quadros e deixa as imagens em `build/smoke/png/` |
-| `./dwds test [--iso CAMINHO]` | testes do Python, testes do toolkit, autoteste do launcher (sem abrir janela) e `smoke`; avisa o que pulou e por quê |
+| `./dwds test [--iso CAMINHO]` | testes do Python, testes do toolkit, autoteste do launcher (sem abrir janela), `smoke` e conferência do app, se ele já foi gerado; avisa o que pulou e por quê |
+| `./dwds app [--jobs N]` | gera o app para distribuir, em `.dmg`, em `build/app/`; não usa a imagem do disco (ver "Gerar o app") |
 
 Variáveis de ambiente:
 
@@ -252,20 +326,54 @@ Variáveis de ambiente:
 ```sh
 python3 -m unittest discover -s tests -t . # testes do Python
 ruff check . && ruff format --check .      # lint e formatação
-./dwds test                                # tudo: Python, toolkit, launcher e smoke
+./dwds test                                # tudo: Python, toolkit, launcher, smoke e app
 ```
 
-**Mudar o launcher.** A janela é um programa Swift/AppKit de um arquivo só,
-`launcher/macos/main.swift`, compilado pelo `./dwds build` com o `swiftc` das
-Command Line Tools. Ele só mostra a janela e devolve as escolhas em uma linha
-de JSON; preferências, conferência da imagem e abertura do jogo ficam no
-`dwds` (`tools/play.py`, `tools/launcher.py`, `tools/settings.py`). Para
-conferir o layout sem abrir janela:
+**Mudar o launcher.** É um programa Swift/AppKit, em `launcher/macos/`,
+compilado pelo `./dwds build` com o `swiftc` das Command Line Tools. O mesmo
+programa trabalha de dois jeitos:
+
+- **No `./dwds run`**, ele recebe os valores iniciais por argumentos, mostra a
+  janela e devolve as escolhas em uma linha de JSON. Preferências, conferência
+  da imagem e abertura do jogo ficam no `dwds` (`tools/play.py`,
+  `tools/launcher.py`, `tools/settings.py`).
+- **Dentro do app**, onde não há Python, ele mesmo guarda as preferências,
+  confere a imagem, converte o código do jogo e abre o jogo. Os testes de
+  `tests/test_app_launcher_real.py` exercitam tudo isso sem janela
+  (`--app-command`) e comparam as regras com as do Python. Quem muda uma regra
+  de um lado precisa mudar do outro.
+
+Para conferir o layout sem abrir janela:
 
 ```sh
 build/launcher/dwds-launcher --res 720 --aspect 16:9 --volume 80 --fullscreen 0 \
   --self-test --snapshot /tmp/launcher.png
 ```
+
+**Gerar o app.** Depois do `./dwds setup`:
+
+```sh
+./dwds app
+```
+
+Na primeira vez ele baixa o LLVM e a SDL2 (versões e SHA-256 fixos em
+`tools/toolchain.py`) e compila os dois, o que leva de vinte minutos a mais de
+uma hora, conforme a máquina, e usa alguns gigabytes em `build/app/` enquanto
+compila. Depois disso leva cerca de um minuto. O comando monta o app, assina
+(sem conta da Apple), confere e gera o `.dmg`. A conferência procura, em cada
+arquivo, imagem de disco, executável de PS2, código convertido e trechos de 64
+bytes ou mais do executável do disco, e também caminhos locais da máquina,
+dependências de fora do sistema e programas que peçam um macOS mais novo que o
+13.3. Se achar qualquer um, o `.dmg` não é gerado. A comparação com o
+executável do disco só acontece se ele estiver em `build/` (`./dwds regen
+--explore`); sem ele, o comando avisa que pulou essa parte.
+
+O nome e a versão do app ficam em `tools/app_cmd.py`. Com a imagem do disco
+configurada, o `./dwds test` abre o `.dmg` gerado, processa os dados por ele e
+confere que os quadros do jogo são os mesmos do `smoke`, sem janela.
+
+O app converte os programas de VU1 listados em `config/vu1-programs.txt`
+(endereços e hashes, nenhum byte do jogo).
 
 **Mudar o toolkit.** O código em `toolkit/` é do projeto: edite direto, como
 qualquer outro arquivo, e confira com `./dwds test`, que roda os testes

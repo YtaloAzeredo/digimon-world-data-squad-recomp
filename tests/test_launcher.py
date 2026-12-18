@@ -21,7 +21,7 @@ from tools.paths import Paths
 from tools.settings import Settings
 
 CHOSEN = Settings(res=1440, aspect="21:9", fullscreen=True, volume=35)
-IMAGE = Path("/jogos de ps2/Digimon World - Data Squad.iso")
+IMAGE = Path("/jogos de ps2/Jogo de PS2 - Disco 1.iso")
 
 
 def answer(**changes):
@@ -52,7 +52,13 @@ class ArgvTest(LauncherCase):
     def test_window_opens_with_the_given_choices(self):
         self.assertEqual(
             launcher_argv(self.paths, CHOSEN, None, None),
-            [str(self.paths.launcher)]
+            [
+                str(self.paths.launcher),
+                "--title",
+                "DWDS Recomp",
+                "--saves",
+                str(self.paths.memcard.parent),
+            ]
             + ["--res", "1440", "--aspect", "21:9", "--volume", "35", "--fullscreen", "1"],
         )
 
@@ -124,28 +130,40 @@ class AskTest(LauncherCase):
 
 
 class BuildTest(LauncherCase):
-    def source(self, moment=1_700_000_100):
-        self.paths.launcher_source.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.launcher_source.write_text("")
-        os.utime(self.paths.launcher_source, (moment, moment))
+    def source(self, moment=1_700_000_100, name="main.swift"):
+        file = self.paths.launcher_source.with_name(name)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("")
+        os.utime(file, (moment, moment))
+        return file
 
     def binary(self, moment):
         self.paths.launcher.parent.mkdir(parents=True, exist_ok=True)
         self.paths.launcher.write_text("")
         os.utime(self.paths.launcher, (moment, moment))
 
-    def test_compile_argv(self):
+    def test_every_source_is_compiled_together(self):
+        main = self.source()
+        disc = self.source(name="Disc.swift")
         self.assertEqual(
-            compile_argv(self.paths),
+            compile_argv(self.paths, self.paths.launcher),
             ["swiftc", "-swift-version", "5", "-O"]
-            + ["-o", str(self.paths.launcher), str(self.paths.launcher_source)],
+            + ["-o", str(self.paths.launcher), str(disc), str(main)],
+        )
+
+    def test_oldest_macos_is_optional(self):
+        self.source()
+        argv = compile_argv(self.paths, Path("/app/launcher"), "13.3")
+        at = argv.index("-target")
+        self.assertEqual(
+            argv[at : at + 4], ["-target", "arm64-apple-macos13.3", "-o", "/app/launcher"]
         )
 
     def test_first_build_compiles_into_the_build_folder(self):
         self.source()
         self.assertTrue(build_launcher(self.paths, {"PATH": "/x"}, run=self.replying()))
         argv, options = self.calls[0]
-        self.assertEqual(argv, compile_argv(self.paths))
+        self.assertEqual(argv, compile_argv(self.paths, self.paths.launcher))
         self.assertEqual(options["env"], {"PATH": "/x"})
         self.assertTrue(self.paths.launcher.parent.is_dir())
 
@@ -159,6 +177,12 @@ class BuildTest(LauncherCase):
         self.binary(1_700_000_000)
         self.assertTrue(build_launcher(self.paths, {}, run=self.replying()))
         self.assertEqual(len(self.calls), 1)
+
+    def test_any_source_newer_than_the_binary_is_enough(self):
+        self.source()
+        self.binary(1_700_000_200)
+        self.source(1_700_000_300, "Disc.swift")
+        self.assertTrue(build_launcher(self.paths, {}, run=self.replying()))
 
     def test_source_that_does_not_compile_is_an_error(self):
         self.source()

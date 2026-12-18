@@ -23,6 +23,15 @@ o launcher em 2026-12-16 (ver "Launcher", abaixo).
 
 O foco do projeto é só macOS, por decisão do dono em 2026-12-16.
 
+O `./dwds app` gera um app para distribuir, em `.dmg`, sem nada do jogo
+dentro: o código é convertido no Mac de quem joga. O dono abriu o app, processou
+o disco, jogou e salvou, e aprovou em 2026-12-17 (ver "App para macOS",
+abaixo).
+
+O projeto se chama `dwds-recomp` e o app, "DWDS Recomp", por decisão do dono em
+2026-12-17. O nome do jogo ficou só nos textos que explicam com qual jogo o
+projeto funciona e nos créditos.
+
 O projeto é independente: o toolkit e as regras do jogo estão copiados neste
 repositório, sem submódulos (ver "Projeto independente", abaixo). As cópias
 saíram destes commits:
@@ -47,7 +56,8 @@ Num Mac com chip Apple M4.
 | Build | `./dwds build` | sem avisos; executável arm64 ligado a SDL2 e Metal |
 | Boot sem janela | `./dwds smoke` | 3600 quadros, 12 imagens distintas, sem código faltando, sem chamada de sistema desconhecida e sem módulo do IOP faltando |
 | Janela | `./dwds run --no-launcher --res 1080 -- --frames 900` | abre e fecha sozinha, desenha por WebGPU sobre Metal, 59,9 a 60,0 quadros por segundo em 16:9 a 1080 linhas; o memory card é montado vazio (o arquivo `save_data/dwds.ps2` só nasce quando o jogo grava no cartão) |
-| Testes do toolkit | `./dwds test` | 11 de 11 no `ctest`, em arm64 |
+| Testes do toolkit | `./dwds test` | 17 de 17 no `ctest`, em arm64 |
+| App | `./dwds app` e `./dwds test` | `.dmg` de 41 MB; o disco é processado a partir do `.dmg` montado só para leitura, e os 12 quadros são idênticos aos do `smoke` |
 | Launcher sem janela | `./dwds test` | compila sem avisos; no autoteste, as escolhas enviadas voltam iguais nas 15 combinações de resolução e proporção, com imagem de nome com espaços, aspas e acentos |
 | Jogo pelo fluxo novo | `./dwds run --no-launcher --volume 0 --no-fullscreen -- --frames 600` | abre e fecha sozinho com código 0, a 60,1 quadros por segundo, com o áudio ativo; nada é gravado nas preferências |
 | Testes do Python | `./dwds test` | todos passam, inclusive o do disco real |
@@ -72,6 +82,10 @@ com a captura do port de referência.
   seis minutos.
 - O jogo a 720 linhas visto por uma pessoa (as sessões jogadas foram a 1080).
 - Tela cheia e 4:3.
+- O app baixado pelo navegador e liberado em Ajustes (o que foi testado veio
+  direto do build).
+- O app no macOS 13.3 a 15, em outros chips e num Mac sem as Command Line
+  Tools.
 - O projeto numa pasta com espaços no caminho (a imagem com espaços no
   nome foi conferida).
 - Macs com Intel.
@@ -176,6 +190,9 @@ arquivos, listados em `toolkit/README.md`):
 | `toolkit/runtime/src/gs/queue.cpp` e `toolkit/tests/render_queue_wake_test.cpp` | correção de macOS nº 1 (abaixo) | sim |
 | `toolkit/tests/gt3_state_test.cpp` | teste desatualizado do toolkit (abaixo) | não: não é de macOS |
 | `toolkit/runtime/src/iop/spu2.cpp`, `spu2.hpp` e `toolkit/tests/spu2_volume_test.cpp` | volume do jogo pela variável `PS2_VOLUME` (ver "Launcher") | não: é recurso novo |
+| `toolkit/host/game_library.cpp`, `toolkit/host/main.cpp`, `toolkit/recomp/vurecomp.cpp` e os testes deles | código do jogo numa biblioteca e programas de VU1 por lista (ver "App para macOS") | não: é recurso novo |
+| `toolkit/runtime/src/iop/sio2.cpp`, `sio2.hpp`, `toolkit/runtime/src/system.cpp` e `toolkit/tests/memory_card_test.cpp` | três perdas de save (ver "Memory card", abaixo) | não: o defeito não é de macOS |
+| `toolkit/host/controls.cpp`, `controls_panel.mm`, `window.cpp` e os testes deles | lista de controles durante o jogo (ver "Launcher") | não: é recurso novo |
 
 ## Correções de macOS
 
@@ -214,14 +231,36 @@ A mudança atualiza o teste (versão 8, versões inválidas 0, 1 e 9, uma unidad
 registrada) e mantém todas as outras conferências. Com ela, o teste confere
 salvar e carregar estado em arm64 e passa.
 
+### Memory card: três jeitos de perder o save
+
+Vinham do original e foram achados na revisão do app, em 2026-12-17. Valem
+para o `./dwds run` e para o app. Cada um tem um teste que falhava antes
+(`toolkit/tests/memory_card_test.cpp`).
+
+- **Disco cheio durante a gravação.** O cartão era gravado por cima do antigo:
+  faltando espaço no meio, sobrava um arquivo cortado, sem nova tentativa.
+  Agora a gravação vai para um arquivo ao lado, que só toma o lugar do antigo
+  quando está completo, e o que falhou é tentado de novo.
+- **Fechar logo depois de salvar.** O cartão só vai para o disco 50 quadros
+  depois da última escrita do jogo, e nada o gravava ao fechar. Agora ele é
+  gravado ao fechar, se o jogo já parou de escrever há 10 quadros. Fechar no
+  meio da gravação mantém o cartão anterior inteiro.
+- **Cartão de outro tamanho.** Um cartão de 16 MB ou mais era lido pela metade
+  e cortado na primeira gravação. Agora só são aceitos cartões de 8 MB
+  (8.650.752 bytes); com outro tamanho o jogo não abre, e o arquivo não é
+  tocado.
+
+Se o último save não chegou ao disco, o app e o `./dwds run` avisam ao fechar.
+O dono salvou dentro do jogo com essa mudança em 2026-12-17, e o jogo carregou o
+cartão ao abrir de novo.
+
 ## Launcher
 
 Pedido do dono: o jogo sempre abre por um launcher, com resolução até 4K,
 volume e a opção de procurar o arquivo da imagem.
 
-- **A janela** é um programa Swift/AppKit de um arquivo
-  (`launcher/macos/main.swift`), compilado pelo `./dwds build` com o `swiftc`
-  das Command Line Tools. Ela recebe os valores iniciais por argumentos e
+- **A janela** é um programa Swift/AppKit (`launcher/macos/`), compilado pelo
+  `./dwds build` com o `swiftc` das Command Line Tools. Ela recebe os valores iniciais por argumentos e
   devolve as escolhas em uma linha de JSON; não lê nem grava arquivo nenhum.
 - **O `dwds`** cuida do resto: lembra as escolhas em
   `save_data/settings.json`, confere a imagem escolhida antes de abrir o
@@ -253,6 +292,96 @@ Como foi conferido, sem abrir a janela do launcher:
 
 A janela de verdade na tela e o som, que essa conferência não cobre, foram
 testados e aprovados pelo dono em 2026-12-16.
+
+**Pasta do save e controles**, pedidos pelo dono em 2026-12-17, valem para o
+`./dwds run` e para o app:
+
+- "Abrir pasta do save" cria a pasta se preciso e a mostra no Finder, com o
+  `dwds.ps2` selecionado quando ele existe.
+- "Controles" troca o conteúdo da janela pela lista de teclas; "Voltar" devolve
+  a mesma tela, com as escolhas como estavam. Um teste compara a lista com o
+  mapa de teclas de `toolkit/host/window.cpp`.
+- Os testes clicam nos dois botões sem abrir janela nem Finder
+  (`tests/launcher_app/main.swift`), e o layout foi visto por imagem.
+- **A janela não mudava de tamanho.** Ela ficava sempre com a altura inicial:
+  ao receber uma tela, redimensionava a tela para o próprio tamanho antes de o
+  código ler o tamanho dela. A tela de controles, mais alta, ficou cortada e sem
+  o "Voltar" à vista (relato do dono); o aviso em vermelho também cortava o
+  rodapé, e as telas menores sobravam em branco. Os PNGs não pegavam isso
+  porque desenham a tela fora da janela. Agora o teste compara o tamanho da
+  janela com o da tela mostrada.
+
+**Controles durante o jogo**, pedido pelo dono em 2026-12-18. Os botões da
+janela foram testados e aprovados por ele no mesmo dia.
+
+- A tecla Tab mostra e esconde a lista de controles por cima do jogo, no canto
+  de cima à direita. O jogo não pausa. O `run` e o app passam a tecla em
+  `PS2_HELP_KEY`; sem a variável, não há tecla.
+- A lista é uma janela filha da janela do jogo, sem borda, que não recebe mouse
+  nem teclado. Ela sai das teclas em uso, inclusive as trocadas por
+  `PS2_KEYMAP`.
+- Com Command apertado a tecla é ignorada, para não reagir ao Command+Tab.
+- Uma tecla trocada por `PS2_KEYMAP` para o mesmo valor do padrão passa a
+  valer como o padrão (antes, o analógico direito perdia o teclado numérico).
+- Conferido sem janela: o conteúdo da lista (`controls`) e o desenho dela num
+  PNG (`controls_panel`), no `ctest`.
+- O dono testou a lista no jogo e aprovou em 2026-12-18. No Mac dele o F11
+  sozinho não troca a tela cheia e Command+F11 troca, então a lista, a tela
+  "Controles" e o README dizem "F11 ou Command + F11".
+
+## App para macOS
+
+Pedido do dono em 2026-12-17: um app público, baixado em `.dmg` do GitHub, em
+que os arquivos convertidos do jogo são gerados no Mac de quem joga, ao clicar
+em "Jogar", com o aviso de que isso só acontece na primeira vez.
+
+**Como funciona.**
+
+- O executável `dwds-game` tem o runtime, os hooks, a SDL2 e a `wgpu-native`,
+  e nenhum código do jogo. Ele carrega o código convertido de uma biblioteca
+  indicada por `PS2_GAME_LIB` (`toolkit/host/game_library.cpp`). Sem conseguir
+  carregar, termina com o código 3, e o launcher descarta a biblioteca.
+- O app leva o `eerecomp`, o `vurecomp`, o `clang` e o `ld64.lld`. Os
+  cabeçalhos de C++ são mínimos e nossos (`launcher/conversion/include/`),
+  então não é preciso ter Command Line Tools.
+- Os programas de VU1 eram lidos de arquivos gravados jogando, que têm bytes
+  do jogo. O `vurecomp` ganhou `--describe`, que troca esses arquivos por uma
+  lista de endereços e hashes (`config/vu1-programs.txt`, 50 programas), e
+  `--programs`, que os reconstrói a partir do executável do disco. A saída é
+  idêntica à do modo antigo.
+- A lista tem o programa de VU1 encontrado na segunda sessão jogada, que o
+  build do projeto ainda não traduziu, por decisão do dono.
+- A biblioteca fica numa pasta com o nome da impressão digital do conversor.
+  Uma versão nova do app com conversor igual não processa de novo. Um SHA-256
+  ao lado é conferido a cada "Jogar": um `.dylib` cortado derruba o processo
+  em vez de dar erro.
+
+**Medidas**, num Mac com chip Apple M4: a conversão leva de 28 a 32 segundos e
+gera 14 MB. Com o código convertido pelo compilador do app, o tempo por quadro
+a 1080 linhas é o mesmo do build do projeto (título 6,66 ms, campo 6,30,
+batalha 11,19). O LLVM compila em 17 minutos, só na primeira vez que se gera o
+app.
+
+**Conferência do pacote.** O `./dwds app` não gera o `.dmg` se achar, em
+qualquer arquivo, um executável de PS2, uma imagem de disco, código convertido,
+64 bytes seguidos do executável do disco, um arquivo compactado ou um caminho
+da máquina que gerou.
+Ela já pegou três coisas:
+
+- A SDL2 guardava o caminho da pasta de compilação, com o nome do usuário.
+  Corrigido com `-ffile-prefix-map`.
+- O mapa de depuração do linker guardava o caminho da `wgpu-native`. Corrigido
+  com `-Wl,-S`.
+- 128 bytes iguais entre o executável do disco e o nosso: a tabela de potências
+  de dez (1, 10, 100…) em ponto flutuante, que toda biblioteca C traz. Não é
+  do jogo. A conferência ignora essa tabela, e só ela, calculada no código.
+
+**Primeira abertura.** O app não é notarizado. Um app de teste, baixado pelo
+navegador e liberado em Ajustes, conseguiu rodar o compilador de dentro dele no
+macOS 26.5.1.
+
+**Mudança que vale também para o `./dwds run`.** O código do jogo é registrado
+antes de abrir a janela, para um dado danificado não piscar uma janela vazia.
 
 ## Regra de parada: contagem
 
@@ -425,6 +554,7 @@ comparadas, e confira a imagem antes de acreditar num ganho.
 
 ## Pendências
 
+- O dono publicar o `.dmg` nas Releases do GitHub.
 - O dono jogar uma sessão longa a 1080 linhas e uma a 1440, olhando a imagem e
   a velocidade.
 

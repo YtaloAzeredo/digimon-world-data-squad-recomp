@@ -5,6 +5,8 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from tools.app_check import check_app
+from tools.app_cmd import disk_image
 from tools.env import ISO_VARIABLE
 from tools.launcher import self_test, up_to_date
 from tools.paths import Paths
@@ -38,6 +40,7 @@ def run_tests(
     run: Callable = subprocess.run,
     smoke: Callable = run_smoke,
     launcher_test: Callable = self_test,
+    app_check: Callable = check_app,
 ) -> int:
     print("== testes do Python", flush=True)
     unit_env = dict(env)
@@ -70,4 +73,11 @@ def run_tests(
         print("smoke pulado: o jogo ainda não foi compilado (rode ./dwds build)")
         return 0
     print("== smoke", flush=True)
-    return smoke(paths, image, env)
+    code = smoke(paths, image, env)
+    if code != 0:
+        return code
+    if not disk_image(paths).is_file():
+        print("conferência do app pulada: ele ainda não foi gerado (rode ./dwds app)")
+        return 0
+    print("== app", flush=True)
+    return app_check(paths, image, env)

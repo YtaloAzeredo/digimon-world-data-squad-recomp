@@ -6,7 +6,7 @@ from pathlib import Path
 from tools.env import configured_iso, parse_env_file, resolve_iso, write_iso
 from tools.errors import DwdsError
 
-SPACED = "Digimon World - Data Squad.iso"
+SPACED = "Jogo de PS2 - Disco 1.iso"
 
 
 class ParseEnvFileTest(unittest.TestCase):

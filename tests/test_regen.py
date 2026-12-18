@@ -20,7 +20,7 @@ from tools.regen import (
     translate_argvs,
 )
 
-SPACED = "Digimon World - Data Squad.iso"
+SPACED = "Jogo de PS2 - Disco 1.iso"
 BASH = "/opt/homebrew/bin/bash"
 
 
