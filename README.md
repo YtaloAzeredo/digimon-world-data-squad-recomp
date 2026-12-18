@@ -71,9 +71,9 @@ Tudo o que é gerado na sua máquina vai para pastas fora do git:
 ## Jogar com o app
 
 As versões publicadas ficam em
-[Releases](https://github.com/YtaloAzeredo/dwds-recomp/releases).
-Enquanto não houver nenhuma lá, o `.dmg` pode ser gerado com `./dwds app` (ver
-"Gerar o app").
+[Releases](https://github.com/YtaloAzeredo/dwds-recomp/releases). O `.dmg`
+também pode ser gerado a partir do código, com `./dwds app` (ver "Gerar o
+app").
 
 Precisa de um Mac com chip da Apple (M1 ou mais novo), macOS 13.3 ou mais novo
 e da imagem (`.iso`) do seu disco **NTSC-U, `SLUS-215.98`**.
@@ -149,11 +149,11 @@ Conferido num Mac com Apple Silicon (o modelo do chip e as medições ficam em
   quadros por segundo, e um save feito nele foi carregado ao abrir de novo. Os
   botões "Abrir pasta do save" e "Controles" e a lista aberta com Tab durante o
   jogo também foram testados.
+- A versão 0.1.1 baixada das Releases pelo navegador: o app abriu.
 
-Ainda **não conferido**: o app baixado pelo navegador e liberado em Ajustes, o
-app em versões do macOS anteriores à 26, o jogo a 720, 1440 e 2160 linhas visto por uma
-pessoa, sessões longas, teclado e controle físico um a um, tela cheia, 4:3 e
-Macs com Intel.
+Ainda **não conferido**: o app em versões do macOS anteriores à 26, o jogo a
+720, 1440 e 2160 linhas visto por uma pessoa, sessões longas, teclado e
+controle físico um a um, tela cheia, 4:3 e Macs com Intel.
 
 ## Como rodar a partir do código
 

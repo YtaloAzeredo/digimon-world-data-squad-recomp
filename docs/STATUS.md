@@ -26,7 +26,7 @@ O foco do projeto é só macOS, por decisão do dono em 2026-12-16.
 O `./dwds app` gera um app para distribuir, em `.dmg`, sem nada do jogo
 dentro: o código é convertido no Mac de quem joga. O dono abriu o app, processou
 o disco, jogou e salvou, e aprovou em 2026-12-17 (ver "App para macOS",
-abaixo).
+abaixo). A versão 0.1.1 está publicada nas Releases do GitHub.
 
 O projeto se chama `dwds-recomp` e o app, "DWDS Recomp", por decisão do dono em
 2026-12-17. O nome do jogo ficou só nos textos que explicam com qual jogo o
@@ -82,8 +82,6 @@ com a captura do port de referência.
   seis minutos.
 - O jogo a 720 linhas visto por uma pessoa (as sessões jogadas foram a 1080).
 - Tela cheia e 4:3.
-- O app baixado pelo navegador e liberado em Ajustes (o que foi testado veio
-  direto do build).
 - O app no macOS 13.3 a 15, em outros chips e num Mac sem as Command Line
   Tools.
 - O projeto numa pasta com espaços no caminho (a imagem com espaços no
@@ -389,9 +387,9 @@ sumiu e apareceu outro. Nada pegou isso porque a assinatura só era conferida na
 pasta local, antes de gerar o `.dmg`, e porque o Gatekeeper só confere o que vem
 da internet. O arquivo virou `dwds-recomp.txt`, e o `./dwds app` passou a montar
 o `.dmg` e conferir a assinatura lá dentro; com o nome antigo ele falha com o
-mesmo erro do macOS. A assinatura do `.dmg` novo confere. O app novo baixado
-pelo navegador ainda **não foi conferido**. A correção sai como versão 0.1.1; a
-0.1.0 foi tirada do ar.
+mesmo erro do macOS. A correção saiu como versão 0.1.1, publicada nas Releases
+do GitHub em 2026-12-18; a 0.1.0 foi apagada. O dono baixou a 0.1.1 pelo
+navegador e o app abriu.
 
 **Mudança que vale também para o `./dwds run`.** O código do jogo é registrado
 antes de abrir a janela, para um dado danificado não piscar uma janela vazia.
@@ -567,7 +565,6 @@ comparadas, e confira a imagem antes de acreditar num ganho.
 
 ## Pendências
 
-- O dono publicar o `.dmg` nas Releases do GitHub.
 - O dono jogar uma sessão longa a 1080 linhas e uma a 1440, olhando a imagem e
   a velocidade.
 
