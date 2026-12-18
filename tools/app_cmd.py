@@ -17,7 +17,7 @@ from tools.launcher import compile_argv
 from tools.paths import Paths
 from tools.toolchain import MACOS_MINIMUM, ensure_llvm, ensure_sdl2
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 BUNDLE_ID = "io.github.ytaloazeredo.dwds-recomp"
 LAUNCHER = "dwds-launcher"
 GAME = "dwds-game"
